@@ -10,7 +10,7 @@
 [![HF Demo](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Live%20Demo-orange)](https://huggingface.co/spaces/RightWayAI/Polaris-Mist-Demo)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
 
-**RightWay AI Research** · [Website](https://rightway.ai) · [Paper PDF](https://arxiv.org/pdf/2612.00074) · [Interactive Space](https://huggingface.co/spaces/RightWayAI/Polaris-Mist-Demo)
+**RightWay AI Research** · [Website](https://rightway.ai) · [Live API & Playground](https://getpolaris.us/mist/api/) · [Paper PDF](https://arxiv.org/pdf/2612.00074) · [HF Space](https://huggingface.co/spaces/RightWayAI/Polaris-Mist-Demo)
 
 </div>
 
