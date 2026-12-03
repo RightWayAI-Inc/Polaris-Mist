@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "polaris-mist"
+version = "1.0.0"
+description = "Polaris-Mist: Non-Autoregressive Enterprise Semantic Redaction"
+readme = "README.md"
+license = {text = "Apache-2.0"}
+requires-python = ">=3.10"
+authors = [
+  {name = "Jinyuan Liu", email = "evan@rightway.ai"},
+  {name = "Zhicheng Zhao", email = "zc@rightway.ai"},
+  {name = "Xinyi Han", email = "xinyi@rightway.ai"},
+  {name = "Ziwen Ma"}
+]
+keywords = ["pii", "redaction", "anonymization", "privacy", "crf", "enterprise-security", "polaris-mist"]
+dependencies = [
+  "torch>=2.4.0",
+  "transformers>=5.2.0",
+  "huggingface_hub>=0.26.0",
+  "safetensors>=0.4.3",
+]
+
+[project.optional-dependencies]
+lora = ["peft>=0.13.0"]
+benchmarks = ["datasets>=3.0.0"]
+
+[project.scripts]
+polaris-mist = "polaris_mist.pipeline:main"
+
+[project.urls]
+Homepage = "https://rightway.ai"
+Paper = "https://arxiv.org/abs/2612.00074"
+Repository = "https://github.com/RightWayAI-Inc/Polaris-Mist"
+Model = "https://huggingface.co/RightWayAI/Polaris-Mist"
+Demo = "https://huggingface.co/spaces/RightWayAI/Polaris-Mist-Demo"
+
+[tool.setuptools.packages.find]
+include = ["polaris_mist*"]
