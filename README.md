@@ -61,21 +61,21 @@ print(result["redacted_text"])
 ### 2. Cryptographic Reversible Pseudonymization & Sink-Gated Restoration
 
 ```python
-gateway = pipe.create_gateway(authorized_sinks={"internal_audit_log", "authorized_user"})
+gateway = pipe.create_gateway(session_id="deal_room_42", principal_id="analyst_01")
 
 env = pipe.pseudonymize(
     "Wire EUR 48,500 to DE89 3704 0044 0532 0130 00 for Hannah Lindqvist. "
     "Pricing floor: never discount wafer licensing below 14.5% gross margin.",
     gateway=gateway,
 )
-print(env["redacted_text"])
+print(env["pseudonymized_text"])
 # Safe to send to external untrusted LLMs; repeated entities share deterministic HMAC tags!
 
 # Authorized sink restores original values byte-for-byte:
-restored = gateway.rehydrate(env["redacted_text"], env["vault"], sink="authorized_user")
+restored = gateway.rehydrate(env["pseudonymized_text"], sink="INTERNAL_AUTHORIZED")
 
-# Unauthorized sink (e.g. telemetry/analytics) leaves opaque pseudonyms untouched:
-safe_log = gateway.rehydrate(env["redacted_text"], env["vault"], sink="public_telemetry")
+# External / unauthorized sink blocks exfiltration of sensitive pseudonyms:
+safe_log = gateway.rehydrate(env["pseudonymized_text"], sink="PUBLIC_TELEMETRY")
 ```
 
 ### CLI Usage
