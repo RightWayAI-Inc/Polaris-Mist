@@ -171,7 +171,7 @@ def score_char_spans(
     }
 
 
-def load_public_splits() -> dict[str, list[dict[str, Any]]]:
+def load_public_splits(max_docs: int = 500) -> dict[str, list[dict[str, Any]]]:
     from datasets import load_dataset
 
     benches: dict[str, list[dict[str, Any]]] = {}
@@ -179,7 +179,7 @@ def load_public_splits() -> dict[str, list[dict[str, Any]]]:
     ds_nem = load_dataset("nvidia/Nemotron-PII", split="test", streaming=True)
     nem_docs = []
     for idx, row in enumerate(ds_nem):
-        if len(nem_docs) >= 150:
+        if len(nem_docs) >= max_docs:
             break
         txt = row.get("text") or ""
         if len(txt) < 80 or len(txt) > 2200:
@@ -194,12 +194,12 @@ def load_public_splits() -> dict[str, list[dict[str, Any]]]:
         ]
         if gspans:
             nem_docs.append({"id": f"nem_test_{idx}", "text": txt, "gold_spans": gspans})
-    benches["nemotron_pii_test_150"] = nem_docs
+    benches[f"nemotron_pii_test_{max_docs}"] = nem_docs
 
     ds_gret = load_dataset("gretelai/gretel-pii-masking-en-v1", split="test", streaming=True)
     gret_docs = []
     for idx, row in enumerate(ds_gret):
-        if len(gret_docs) >= 150:
+        if len(gret_docs) >= max_docs:
             break
         txt = row.get("text") or ""
         if len(txt) < 80 or len(txt) > 2200:
@@ -224,16 +224,17 @@ def load_public_splits() -> dict[str, list[dict[str, Any]]]:
                 pos = p + len(val)
         if gspans:
             gret_docs.append({"id": f"gretel_test_{idx}", "text": txt, "gold_spans": gspans})
-    benches["gretel_pii_en_test_150"] = gret_docs
+    benches[f"gretel_pii_en_test_{max_docs}"] = gret_docs
 
     ds_piimb = load_dataset("piimb/pii-masking-benchmark", "full_text", split="test", streaming=True)
     piimb_docs = []
     lang_counts: Counter[str] = Counter()
+    max_per_lang = max(35, (max_docs // 5) + 15)
     for idx, row in enumerate(ds_piimb):
-        if len(piimb_docs) >= 150:
+        if len(piimb_docs) >= max_docs:
             break
         lang = str(row.get("language", "en")).lower()
-        if lang_counts[lang] >= 35:
+        if lang_counts[lang] >= max_per_lang:
             continue
         txt = row.get("text") or ""
         if len(txt) < 80 or len(txt) > 2200:
@@ -249,7 +250,7 @@ def load_public_splits() -> dict[str, list[dict[str, Any]]]:
         if gspans:
             lang_counts[lang] += 1
             piimb_docs.append({"id": f"piimb_{lang}_{idx}", "text": txt, "gold_spans": gspans})
-    benches["piimb_multilingual_test_150"] = piimb_docs
+    benches[f"piimb_multilingual_test_{max_docs}"] = piimb_docs
 
     return benches
 
@@ -259,11 +260,12 @@ def main() -> None:
     ap.add_argument("--model", default="RightWayAI/Polaris-Mist", help="HF repo ID or local path")
     ap.add_argument("--device", default=None, help="Device override (cuda or cpu)")
     ap.add_argument("--batch-size", type=int, default=8)
+    ap.add_argument("--max-docs", type=int, default=500, help="Documents per public split (default: 500)")
     ap.add_argument("--output", default=None, help="Optional JSON file path to save results")
     args = ap.parse_args()
 
     pipe = PolarisMistPipeline.from_pretrained(args.model, device=args.device)
-    benches = load_public_splits()
+    benches = load_public_splits(max_docs=args.max_docs)
 
     summary: dict[str, Any] = {"model": args.model, "benchmarks": {}}
     for bname, docs in benches.items():

@@ -1,8 +1,6 @@
-"""Core architecture for Polaris-Mist: Unmasked Bidirectional Contextualizer + Punctuation-Isolated BIOES CRF.
-
-Reference:
-    Polaris-Mist: Enterprise Semantic Redaction via Unmasked Bidirectional LLMs
-    and Punctuation-Isolated CRFs (arXiv:2612.00074).
+"""Core architecture for Polaris-Mist v2:
+Native Bidirectional Encoders (`Ettin-1B`) & Selective Bidirectional LLMs (`Qwen3-8B Sel-Bi`),
+Punctuation-Isolated Subword Alignment, and 2D-Calibrated 49-Tag BIOES CRF.
 """
 from __future__ import annotations
 
@@ -13,9 +11,6 @@ from typing import Any
 import torch
 import torch.nn as nn
 
-# Punctuation-isolated pre-tokenization (R_iso):
-# Preserves space-prefixed word subwords while isolating punctuation boundaries so
-# subword tokens never straddle entity delimiters.
 _PUNCT_ISO_RE = re.compile(r" ?[A-Za-z0-9]+|[^\W_A-Za-z0-9]+|[\s]+|[\W_]", re.UNICODE)
 _SEG_CACHE: dict[tuple[int, str], tuple[list[int], list[tuple[int, int]]]] = {}
 
@@ -34,12 +29,18 @@ KINDS_ORDER = [
     "quasi_identifier",
 ]
 
+CLAUSE_KINDS = ("trade_secret", "quasi_identifier")
+
 TAG_LIST = ["O"]
 for _k in KINDS_ORDER:
     TAG_LIST.extend([f"B-{_k}", f"I-{_k}", f"E-{_k}", f"S-{_k}"])
 TAG2ID = {t: i for i, t in enumerate(TAG_LIST)}
 ID2TAG = {i: t for i, t in enumerate(TAG_LIST)}
 NUM_TAGS = len(TAG_LIST)  # 49
+
+CLAUSE_TAG_IDS = tuple(
+    TAG2ID[f"{pfx}-{k}"] for k in CLAUSE_KINDS for pfx in ("B", "I", "E", "S")
+)
 
 TASK_PREFIX = (
     "Detect sensitive spans in the record (name, phone, email, address, id, order, "
@@ -121,8 +122,30 @@ def build_legal_crf_mask() -> torch.Tensor:
     return legal
 
 
+def apply_2d_viterbi_calibration(
+    emissions: torch.Tensor,
+    beta_nc: float = 0.0,
+    beta_cl: float = 0.0,
+) -> torch.Tensor:
+    """Two-dimensional decoupled Viterbi emission shift:
+      E'_{t, O} = E_{t, O} - beta_nc
+      E'_{t, y} = E_{t, y} + (beta_cl - beta_nc) * I[y in T_cl]   (y != O)
+    where beta_nc <= 0 suppresses atomic code/log false positives and beta_cl >= 0
+    boosts clause-level trade_secret and quasi_identifier recall.
+    """
+    if abs(beta_nc) < 1e-8 and abs(beta_cl) < 1e-8:
+        return emissions
+    adj = emissions.clone()
+    adj[..., TAG2ID["O"]] = adj[..., TAG2ID["O"]] - float(beta_nc)
+    delta_cl = float(beta_cl) - float(beta_nc)
+    if abs(delta_cl) >= 1e-8:
+        cl_idx = torch.tensor(CLAUSE_TAG_IDS, dtype=torch.long, device=emissions.device)
+        adj.index_add_(-1, cl_idx, torch.full_like(adj.index_select(-1, cl_idx), delta_cl))
+    return adj
+
+
 class LinearChainCRF(nn.Module):
-    """Exact pure-PyTorch Linear-Chain CRF with hard 49-tag BIOES transition constraints."""
+    """Exact PyTorch Linear-Chain CRF with hard 49-tag BIOES transition constraints."""
 
     def __init__(self, num_tags: int = NUM_TAGS) -> None:
         super().__init__()
@@ -149,18 +172,23 @@ class LinearChainCRF(nn.Module):
         self.register_buffer("start_legal", start_legal)
         self.register_buffer("end_legal", end_legal)
 
-    def _masked_params(self):
-        neg_inf = -1e4
-        trans = self.transitions.float().masked_fill(~self.legal_mask, neg_inf)
-        start = self.start_transitions.float().masked_fill(~self.start_legal, neg_inf)
-        end = self.end_transitions.float().masked_fill(~self.end_legal, neg_inf)
+    def _masked_params(self, inference: bool = False):
+        neg_val = float("-inf") if inference else -1e4
+        trans = self.transitions.float().masked_fill(~self.legal_mask, neg_val)
+        start = self.start_transitions.float().masked_fill(~self.start_legal, neg_val)
+        end = self.end_transitions.float().masked_fill(~self.end_legal, neg_val)
         return trans, start, end
 
-    def neg_log_likelihood(self, emissions: torch.Tensor, tags: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-        """Compute length-normalized CRF NLL loss: (B, L, C), (B, L), (B, L) bool -> scalar."""
+    def neg_log_likelihood(
+        self,
+        emissions: torch.Tensor,
+        tags: torch.Tensor,
+        mask: torch.Tensor,
+        length_normalize: bool = False,
+    ) -> torch.Tensor:
         emissions = emissions.float()
-        trans, start_t, end_t = self._masked_params()
-        B, L, _ = emissions.shape
+        trans, start_t, end_t = self._masked_params(inference=False)
+        _, L, _ = emissions.shape
 
         alpha = start_t.unsqueeze(0) + emissions[:, 0]
         for t in range(1, L):
@@ -183,13 +211,21 @@ class LinearChainCRF(nn.Module):
         gold = gold + end_t[last_tags]
 
         nll = log_z - gold
-        lengths = mask.float().sum(dim=1).clamp(min=1.0)
-        return (nll / lengths).mean()
+        if length_normalize:
+            lengths = mask.float().sum(dim=1).clamp(min=1.0)
+            return (nll / lengths).mean()
+        return nll.mean()
 
     @torch.no_grad()
-    def viterbi_decode(self, emissions: torch.Tensor, mask: torch.Tensor) -> list[list[int]]:
-        emissions = emissions.float()
-        trans, start_t, end_t = self._masked_params()
+    def viterbi_decode(
+        self,
+        emissions: torch.Tensor,
+        mask: torch.Tensor,
+        beta_nc: float = 0.0,
+        beta_cl: float = 0.0,
+    ) -> list[list[int]]:
+        emissions = apply_2d_viterbi_calibration(emissions.float(), beta_nc=beta_nc, beta_cl=beta_cl)
+        trans, start_t, end_t = self._masked_params(inference=True)
         B, L, _ = emissions.shape
 
         score = start_t.unsqueeze(0) + emissions[:, 0]
@@ -227,8 +263,81 @@ def make_backbone_bidirectional(model: nn.Module) -> int:
     return n_patched
 
 
+def apply_selective_upper_bidirectional(backbone: nn.Module, bi_start_layer: int = 18) -> int:
+    """Keep lower layers [0 .. bi_start_layer - 1] causal while unmasking upper layers."""
+    core = backbone.get_base_model() if hasattr(backbone, "get_base_model") else backbone
+    if hasattr(core, "model") and hasattr(core.model, "layers"):
+        layers = core.model.layers
+    elif hasattr(core, "layers"):
+        layers = core.layers
+    else:
+        raise RuntimeError(f"Cannot locate `.layers` on {type(core)}")
+    n_bi = 0
+    for idx, blk in enumerate(layers):
+        attn = getattr(blk, "self_attn", getattr(blk, "attention", None))
+        if attn is not None:
+            is_bi = idx >= bi_start_layer
+            attn.is_causal = not is_bi
+            if is_bi:
+                n_bi += 1
+    return n_bi
+
+
+class SelectiveMaskCausalWrapper(nn.Module):
+    """Routes causal 4D attention masks to lower layers [0..bi_start-1] and full
+    bidirectional padding masks to upper layers [bi_start..L-1]."""
+
+    def __init__(self, core_llm: nn.Module, bi_start_layer: int = 18) -> None:
+        super().__init__()
+        self.core_llm = core_llm
+        self.bi_start_layer = bi_start_layer
+        self.config = core_llm.config
+        self._cur_bi_mask_4d: torch.Tensor | None = None
+        apply_selective_upper_bidirectional(self.core_llm, bi_start_layer=bi_start_layer)
+        base = self.core_llm.get_base_model() if hasattr(self.core_llm, "get_base_model") else self.core_llm
+        inner = base.model if hasattr(base, "model") and hasattr(base.model, "layers") else base
+        for idx in range(self.bi_start_layer, len(inner.layers)):
+            inner.layers[idx].register_forward_pre_hook(self._swap_upper_mask, with_kwargs=True)
+
+    def _swap_upper_mask(
+        self, _mod: nn.Module, args: tuple[Any, ...], kw: dict[str, Any]
+    ) -> tuple[tuple[Any, ...], dict[str, Any]]:
+        if self._cur_bi_mask_4d is not None and "attention_mask" in kw:
+            nkw = dict(kw)
+            nkw["attention_mask"] = self._cur_bi_mask_4d
+            return args, nkw
+        return args, kw
+
+    def forward(
+        self, input_ids: torch.Tensor, attention_mask: torch.Tensor | None = None, **_kwargs: Any
+    ) -> Any:
+        base = self.core_llm.get_base_model() if hasattr(self.core_llm, "get_base_model") else self.core_llm
+        inner = base.model if hasattr(base, "model") and hasattr(base.model, "layers") else base
+        dtype = next(inner.parameters()).dtype
+        min_val = torch.finfo(dtype).min
+        B, L = input_ids.shape
+        if attention_mask is not None and attention_mask.ndim == 2:
+            am_bool = attention_mask[:, None, None, :].bool()
+            self._cur_bi_mask_4d = torch.where(am_bool, 0.0, min_val).to(dtype=dtype)
+            causal_bool = (
+                torch.tril(torch.ones((L, L), dtype=torch.bool, device=input_ids.device))[None, None, :, :]
+                & am_bool
+            )
+            lower_mask_4d = torch.where(causal_bool, 0.0, min_val).to(dtype=dtype)
+        elif attention_mask is not None and attention_mask.ndim == 4:
+            self._cur_bi_mask_4d = attention_mask
+            lower_mask_4d = attention_mask
+        else:
+            self._cur_bi_mask_4d = torch.zeros((B, 1, 1, L), dtype=dtype, device=input_ids.device)
+            causal_bool = torch.tril(torch.ones((L, L), dtype=torch.bool, device=input_ids.device))[
+                None, None, :, :
+            ]
+            lower_mask_4d = torch.where(causal_bool, 0.0, min_val).to(dtype=dtype)
+        return inner(input_ids=input_ids, attention_mask=lower_mask_4d, use_cache=False)
+
+
 class PolarisMistModel(nn.Module):
-    """Unified Polaris-Mist Bidirectional Contextualizer + LayerNorm + Emission Head + BIOES CRF."""
+    """Unified Polaris-Mist Contextualizer + LayerNorm + Emission Head + 49-Tag BIOES CRF."""
 
     def __init__(
         self,
@@ -247,19 +356,22 @@ class PolarisMistModel(nn.Module):
 
     def _get_transformer(self):
         m = self.backbone
+        if isinstance(m, SelectiveMaskCausalWrapper):
+            return m
         if hasattr(m, "get_base_model"):
             m = m.get_base_model()
         return m.model if hasattr(m, "model") else m
 
     def encode_bidirectional(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
-        transformer = self._get_transformer()
-        if self.native_encoder:
+        if isinstance(self.backbone, SelectiveMaskCausalWrapper) or self.native_encoder:
+            transformer = self._get_transformer()
             out = transformer(input_ids=input_ids, attention_mask=attention_mask)
             return out.last_hidden_state
-        B, L = input_ids.shape
+        transformer = self._get_transformer()
+        _, L = input_ids.shape
         dtype = next(transformer.parameters()).dtype
         key_valid = attention_mask[:, None, None, :].to(torch.bool)
-        mask_4d = torch.zeros((B, 1, L, L), dtype=dtype, device=input_ids.device)
+        mask_4d = torch.zeros((input_ids.shape[0], 1, 1, L), dtype=dtype, device=input_ids.device)
         mask_4d = mask_4d.masked_fill(~key_valid, torch.finfo(dtype).min)
         out = transformer(input_ids=input_ids, attention_mask=mask_4d, use_cache=False)
         return out.last_hidden_state
@@ -319,14 +431,13 @@ def align_spans_to_bioes(
     return tags
 
 
-def decode_bioes_to_mentions(
+def decode_bioes_to_spans(
     text: str,
     offsets: list[tuple[int, int]],
     tag_ids: list[int],
-    count_overlapping_before_fn=count_overlapping_before,
-) -> list[dict[str, Any]]:
-    """Deterministically decode BIOES token sequence into exact D12 spans (zero regex/rules)."""
-    spans: list[tuple[int, int, str]] = []
+) -> list[tuple[int, int, str]]:
+    """Decode BIOES token sequence into exact outer-whitespace-trimmed half-open spans (st, en, kind)."""
+    raw_spans: list[tuple[int, int, str]] = []
     cur_kind: str | None = None
     cur_st = -1
     cur_en = -1
@@ -335,18 +446,18 @@ def decode_bioes_to_mentions(
         tag = ID2TAG[tid]
         if tag == "O":
             if cur_kind is not None:
-                spans.append((cur_st, cur_en, cur_kind))
+                raw_spans.append((cur_st, cur_en, cur_kind))
                 cur_kind = None
             continue
         prefix, kind = tag.split("-", 1)
         if prefix == "S":
             if cur_kind is not None:
-                spans.append((cur_st, cur_en, cur_kind))
+                raw_spans.append((cur_st, cur_en, cur_kind))
                 cur_kind = None
-            spans.append((ts, te, kind))
+            raw_spans.append((ts, te, kind))
         elif prefix == "B":
             if cur_kind is not None:
-                spans.append((cur_st, cur_en, cur_kind))
+                raw_spans.append((cur_st, cur_en, cur_kind))
             cur_kind = kind
             cur_st, cur_en = ts, te
         elif prefix == "I":
@@ -354,26 +465,25 @@ def decode_bioes_to_mentions(
                 cur_en = te
             else:
                 if cur_kind is not None:
-                    spans.append((cur_st, cur_en, cur_kind))
+                    raw_spans.append((cur_st, cur_en, cur_kind))
                 cur_kind = kind
                 cur_st, cur_en = ts, te
         elif prefix == "E":
             if cur_kind == kind:
                 cur_en = te
-                spans.append((cur_st, cur_en, cur_kind))
+                raw_spans.append((cur_st, cur_en, cur_kind))
                 cur_kind = None
             else:
                 if cur_kind is not None:
-                    spans.append((cur_st, cur_en, cur_kind))
-                spans.append((ts, te, kind))
+                    raw_spans.append((cur_st, cur_en, cur_kind))
+                raw_spans.append((ts, te, kind))
                 cur_kind = None
 
     if cur_kind is not None:
-        spans.append((cur_st, cur_en, cur_kind))
+        raw_spans.append((cur_st, cur_en, cur_kind))
 
-    mentions: list[dict[str, Any]] = []
-    emap: dict[tuple[str, str], str] = {}
-    for st, en, kind in spans:
+    trimmed: list[tuple[int, int, str]] = []
+    for st, en, kind in raw_spans:
         if en <= st:
             continue
         raw = text[st:en]
@@ -383,9 +493,33 @@ def decode_bioes_to_mentions(
         lead = len(raw) - len(raw.lstrip())
         adj_st = st + lead
         adj_en = adj_st + len(stripped)
-        if text[adj_st:adj_en] != stripped:
-            continue
+        if text[adj_st:adj_en] == stripped:
+            trimmed.append((adj_st, adj_en, kind))
+    return trimmed
+
+
+def decode_bioes_to_mentions(
+    text: str,
+    offsets: list[tuple[int, int]],
+    tag_ids: list[int],
+    count_overlapping_before_fn=count_overlapping_before,
+) -> list[dict[str, Any]]:
+    """Deterministically decode BIOES token sequence into exact D12 mention dicts."""
+    trimmed = decode_bioes_to_spans(text, offsets, tag_ids)
+    mentions: list[dict[str, Any]] = []
+    emap: dict[tuple[str, str], str] = {}
+    for adj_st, adj_en, kind in trimmed:
+        stripped = text[adj_st:adj_en]
         occ = count_overlapping_before_fn(text, stripped, adj_st)
         ref = emap.setdefault((kind, stripped), f"e{len(emap)}")
-        mentions.append({"quote": stripped, "occurrence": occ, "kind": kind, "entity_ref": ref})
+        mentions.append(
+            {
+                "quote": stripped,
+                "occurrence": occ,
+                "kind": kind,
+                "entity_ref": ref,
+                "start": adj_st,
+                "end": adj_en,
+            }
+        )
     return mentions

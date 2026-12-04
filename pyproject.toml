@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "polaris-mist"
-version = "1.0.0"
-description = "Polaris-Mist: Non-Autoregressive Enterprise Semantic Redaction"
+version = "2.0.0"
+description = "Polaris-Mist: Enterprise LLM Data-Loss-Prevention Gateway via Selective Bidirectional Unmasking, Decoupled Risk Calibration, and Reversible Pseudonymization"
 readme = "README.md"
 license = {text = "Apache-2.0"}
 requires-python = ">=3.10"
@@ -15,12 +15,13 @@ authors = [
   {name = "Xinyi Han", email = "xinyi@rightway.ai"},
   {name = "Ziwen Ma"}
 ]
-keywords = ["pii", "redaction", "anonymization", "privacy", "crf", "enterprise-security", "polaris-mist"]
+keywords = ["dlp", "pii", "redaction", "pseudonymization", "privacy-gateway", "crf", "enterprise-security", "polaris-mist"]
 dependencies = [
   "torch>=2.4.0",
-  "transformers>=5.2.0",
+  "transformers>=4.48.0",
   "huggingface_hub>=0.26.0",
   "safetensors>=0.4.3",
+  "cryptography>=42.0.0",
 ]
 
 [project.optional-dependencies]
@@ -39,3 +40,6 @@ Demo = "https://huggingface.co/spaces/RightWayAI/Polaris-Mist-Demo"
 
 [tool.setuptools.packages.find]
 include = ["polaris_mist*"]
+
+[tool.setuptools.package-data]
+polaris_mist = ["uts39_skeletons.json"]

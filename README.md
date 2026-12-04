@@ -2,12 +2,13 @@
 
 # Polaris-Mist
 
-**Enterprise Semantic Redaction via Unmasked Bidirectional Contextualizers and Punctuation-Isolated CRFs**
+**Enterprise Semantic Redaction via Selective Bidirectional Unmasking, Interval-Projecting Sanitization, and Cryptographic Reversible Gateways**
 
 [![arXiv](https://img.shields.io/badge/arXiv-2612.00074-b31b1b.svg)](https://arxiv.org/abs/2612.00074)
 [![HF Paper](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Paper-yellow)](https://huggingface.co/papers/2612.00074)
 [![HF Model](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Model-blue)](https://huggingface.co/RightWayAI/Polaris-Mist)
 [![HF Demo](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Live%20Demo-orange)](https://huggingface.co/spaces/RightWayAI/Polaris-Mist-Demo)
+[![Version](https://img.shields.io/badge/SDK-v2.0.0-indigo.svg)](pyproject.toml)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
 
 **RightWay AI Research** · [Website](https://rightway.ai) · [Live API & Playground](https://getpolaris.us/mist/api/) · [Paper PDF](https://arxiv.org/pdf/2612.00074) · [HF Space](https://huggingface.co/spaces/RightWayAI/Polaris-Mist-Demo)
@@ -16,31 +17,19 @@
 
 ---
 
-**Polaris-Mist** is a non-autoregressive, model-only enterprise semantic redaction architecture that detects and reversibly masks sensitive spans across multilingual contracts, financial records, OCR transcripts, structured tables, and DevOps logs — **with zero inference-time regexes, zero blacklists, and zero heuristic post-filters**.
+**Polaris-Mist (v2)** is a non-autoregressive, pure-model enterprise semantic redaction framework that detects and reversibly pseudonymizes sensitive spans across multilingual contracts, court rulings, financial records, OCR transcripts, structured tables, and DevOps logs — **with zero inference-time regexes, zero blacklists, and zero heuristic post-filters**.
 
 <p align="center">
-  <img src="assets/fig1_arena_pareto.png" width="94%" alt="Polaris-Mist Public Arena & Enterprise Pareto Frontier"/>
+  <img src="assets/fig1_system_architecture.png" width="96%" alt="Polaris-Mist End-to-End Reversible Enterprise Redaction Architecture"/>
 </p>
 
-### Key Capabilities
+### What's New in v2.0
 
-- **Semantic Context Beyond Regex & Lightweight NER**: Captures unstructured **`trade_secret`** clauses (pricing floors, M&A caps, proprietary formulas) and **`quasi_identifier`** re-identification descriptions alongside standard PII (`name`, `phone`, `email`, `address`, `id`, `order`, `account`, `credential`, `organization`, `contract`).
-- **Zero Technical False Alarms (`0/29` Negative FPR)**: Distinguishes real credentials and secrets from benign software artifacts such as public `git commit` SHAs, Docker `sha256:` image digests, compiler hashes, SKUs, and prompt-injection strings.
-- **Single-Pass Structured Prediction**: Combines bidirectional transformer contextualization, punctuation-isolated pre-tokenization ($\mathcal{R}_{\text{iso}}$), and an exact 49-tag BIOES linear-chain CRF — eliminating autoregressive tail fatigue, JSON schema failures, and multi-second decoding latency (**9–15 ms/doc** in **4.51 GiB** BF16 VRAM).
-
----
-
-## Architecture Overview
-
-<p align="center">
-  <img src="assets/fig2_architecture_punct.png" width="94%" alt="Polaris-Mist Three-Stage Non-Autoregressive Architecture"/>
-</p>
-
-Polaris-Mist formulates span redaction as single-pass structured sequence labeling over 49 constrained BIOES tags ($\mathcal{T} = \{\texttt{O}\} \cup \{\texttt{B-k}, \texttt{I-k}, \texttt{E-k}, \texttt{S-k}\}_{k=1}^{12}$):
-
-1. **Punctuation-Isolated Pre-Tokenization ($\mathcal{R}_{\text{iso}}$)**: Pre-segments input Unicode text so subword tokens preserve native space-prefixed word representations while strictly isolating punctuation boundaries (`.,`, `."`, `<token>`, CJK delimiters), eliminating subword boundary straddling on bilingual legal and operational documents.
-2. **Bidirectional Transformer Contextualizer**: Supports both native long-context bidirectional encoders and unmasked pure-attention causal backbones (`is_causal=False` with 4D padding-only masks and pruned vocabulary heads), giving every token full leftward and rightward disambiguating context.
-3. **Constrained 49-Tag BIOES Linear-Chain CRF**: Enforces hard structural transition legality at both training (length-normalized negative log-likelihood, preventing false-positive drift on clean documents) and inference (exact batched Viterbi decoding).
+- **Compact, Native Open-Weights Champion (`Ettin-1B`, 2.2 GiB BF16)**: [`RightWayAI/Polaris-Mist`](https://huggingface.co/RightWayAI/Polaris-Mist) upgrades to a 1.0B native 8K bidirectional encoder (`ModernBertModel`, `trust_remote_code=False`, compatible out-of-the-box with `transformers >= 4.48` & `5.x`), cutting VRAM in half (**2.2 GiB**, **13 ms/doc** batched) while achieving **12.9%** `CredDetX` breach, **0/100** `Code-Neg` false alarms, and **0/29** `Suites A–E` false alarms.
+- **Selective Upper-Half Bidirectional Unmasking (`Qwen3-8B Sel-Bi`)**: Keeping lower causal layers `0–17` intact while unmasking upper semantic layers `18–35` prevents representation shock on pretrained causal backbones — cutting `CredDetX` secret breach in half (**30.9% -> 14.2%**) and boosting zero-shot `TAB` ECHR court-ruling direct entity recall from **49.0% -> 66.2%**.
+- **Offline Interval-Projecting UTS #39 Sanitizer (`UTS39IntervalSanitizer`)**: Bundles all **1,947** Unicode Technical Standard #39 1-to-1 confusable skeletons offline and strips UAX #44 zero-width/bidi controls via monotonic interval projection $\Pi(j)$, recovering **95–97%** sensitive character recall against homoglyph, combining-mark, and fullwidth evasion with **0/1,000** clean-document mutations across 10 scripts.
+- **2D Class-Selective Viterbi Calibration & 4K Emission Stitching**: Tunes non-clause vs. clause (`trade_secret`, `quasi_identifier`) emission priors independently on held-out validation data (`20.0%` `Suite F` blind two-annotator content breach) and stitches long documents (`4096`-token windows, `512`-token stride) in emission space before exact global Viterbi decoding.
+- **Collision-Free Cryptographic Reversible Gateway (`PolarisReversibleGateway`)**: Implements bijective tilde pre-escaping ($[\sim^r B]\mapsto[\sim^{r+1} B]$), entity-keyed HMAC-SHA256 pseudonyms, AES-256-GCM-SIV vaulting, and sink-gated single-pass restoration (**100%** multi-hop LLM task completion across 50 `Suite F` workflows with **0** cross-sink leaks).
 
 ---
 
@@ -52,9 +41,9 @@ Polaris-Mist formulates span redaction as single-pass structured sequence labeli
 pip install git+https://github.com/RightWayAI-Inc/Polaris-Mist.git
 ```
 
-### 3-Line Python Inference
+### 1. Single-Pass Semantic Detection & Redaction
 
-`PolarisMistPipeline` automatically downloads weights from [`RightWayAI/Polaris-Mist`](https://huggingface.co/RightWayAI/Polaris-Mist) on Hugging Face Hub and selects CUDA or CPU:
+`PolarisMistPipeline` automatically downloads [`RightWayAI/Polaris-Mist`](https://huggingface.co/RightWayAI/Polaris-Mist) (`2.2 GiB` BF16), applies offline UTS #39 interval sanitization + exact raw character projection, and decodes via constrained 49-tag BIOES Viterbi:
 
 ```python
 from polaris_mist import PolarisMistPipeline
@@ -67,6 +56,26 @@ result = pipe.redact(
 
 print(result["redacted_text"])
 # -> Contact [NAME_e0] at [EMAIL_e1] regarding [CONTRACT_e2]. Build digest sha256:9f86d081884c7d659a2feaa0c55ad015 passed CI.
+```
+
+### 2. Cryptographic Reversible Pseudonymization & Sink-Gated Restoration
+
+```python
+gateway = pipe.create_gateway(authorized_sinks={"internal_audit_log", "authorized_user"})
+
+env = pipe.pseudonymize(
+    "Wire EUR 48,500 to DE89 3704 0044 0532 0130 00 for Hannah Lindqvist. "
+    "Pricing floor: never discount wafer licensing below 14.5% gross margin.",
+    gateway=gateway,
+)
+print(env["redacted_text"])
+# Safe to send to external untrusted LLMs; repeated entities share deterministic HMAC tags!
+
+# Authorized sink restores original values byte-for-byte:
+restored = gateway.rehydrate(env["redacted_text"], env["vault"], sink="authorized_user")
+
+# Unauthorized sink (e.g. telemetry/analytics) leaves opaque pseudonyms untouched:
+safe_log = gateway.rehydrate(env["redacted_text"], env["vault"], sink="public_telemetry")
 ```
 
 ### CLI Usage
@@ -82,30 +91,37 @@ polaris-mist \
 
 ## Benchmark Results
 
-### 1. Third-Party Public Benchmarks & Enterprise Evaluation (`IoU ≥ 0.50` Span F1)
+### 1. Post-Freeze Blind Enterprise Security & Third-Party OOD Benchmarks
 
-Evaluated out-of-the-box on 150-document official `test` splits of **`nvidia/Nemotron-PII`**, **`gretelai/gretel-pii-masking-en-v1`**, and multilingual **`piimb/pii-masking-benchmark`** (`en/bg/cs/da/de`), plus frozen enterprise benchmarks (`Suite D` and blind chaotic OOD `Suite E`):
+Evaluated post-freeze on clean-room two-annotator **`Suite F`** (`100` docs: `75` sensitive + `25` public hard negatives, $\kappa = 0.992$), full official **`CredDetX-Test`** (`2,425` texts with `7,176` look-alikes), **`TAB`** ECHR court rulings (`127` docs), **`Code-Neg`** (`100` clean repos), and `1,500` official public PII test docs (`Nemotron-500`, `Gretel-500`, `piimb-500`):
 
-| System / Model | BF16 VRAM | Nemotron-PII `test`<br>F1 / Miss / Lat | Gretel EN `test`<br>F1 / Miss / Lat | piimb Multilang `test`<br>F1 / Miss / Lat | Suite D (Common)<br>F1 / negFP | Suite E OOD (Common)<br>F1 / negFP |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Microsoft Presidio** *(Regex + spaCy lg)* | CPU | 0.6417 / 42.0% / 22.2ms | 0.4806 / 55.9% / 12.6ms | 0.4153 / 52.6% / 14.4ms | 0.5231 / 11/19 | 0.3475 / 8/9 |
-| **Piiranha-v1 (280M)** | 1.1 GiB | 0.7073 / 36.0% / 21.3ms | 0.4880 / 53.3% / 17.4ms | 0.8151 / 16.0% / 18.7ms | 0.3961 / 10/19 | 0.4095 / 3/9 |
-| **GLiNER-multi-PII-v1** | 1.8 GiB | 0.7172 / 24.0% / 21.8ms | 0.6601 / 37.9% / 18.5ms | 0.7511 / 25.8% / 19.5ms | 0.7878 / 16/19 | 0.7157 / 5/9 |
-| **Polaris-Mist** *(Open-Weights)* | **4.51 GiB** | **0.9208** / 4.5% / **14.7ms** | **0.8985** / 4.4% / **13.6ms** | **0.8780** / 15.1% / **9.4ms** | **1.0000** / **0/19** | **0.9942** / **0/9** |
-| **Polaris-Mist Pro** *(Enterprise Flagship)* | 15.16 GiB | **0.9251** / **4.5%** / 42.5ms | **0.9066** / **3.0%** / 59.3ms | **0.8995** / **10.7%** / 26.9ms | **0.9990** / **0/19** | **0.9934** / **0/9** |
+| Engine / Model | BF16 VRAM | `Suite F` Blind Breach<br>(`DocLeak@1_cnt` ↓) | `CredDetX` (2,425)<br>Lenient Breach ↓ | `Code-Neg` (100)<br>False Alarms ↓ | `TAB` Legal (127)<br>Direct $\mathrm{ER}_{\mathrm{di}}$ ↑ | Public PII (1,500)<br>Nem / Gret / piimb F1 | Latency<br>BS=1 / BS=8 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Microsoft Presidio** (`lg`) | CPU | 100.0% | 91.8% | 54 / 100 | 43.1% | 0.606 / 0.508 / 0.420 | 90 ms |
+| **GLiNER-multi-PII-v1** | 1.8 GiB | 96.0% | 62.3% | 26 / 100 | 47.0% | 0.733 / 0.760 / 0.775 | 90 ms |
+| **Fastino GLiNER2-PII** *(0-Shot)* | 1.9 GiB | 97.3% | — | 100 / 100 | 45.7% | 0.870 / 0.787 / 0.899 | 58 ms |
+| **OpenAI Privacy Filter** *(D12-FT)* | 3.1 GiB | 80.0% | 25.7% | 7 / 100 | 49.6% | 0.896 / 0.876 / 0.819 | 161 / 126 ms |
+| **DeBERTa-v3-Large** *(Same-Data FT)* | 1.6 GiB | 46.7% | 19.1% | 4 / 100 | 46.2% | 0.929 / 0.879 / 0.903 | 59 / 15 ms |
+| **Polaris-Mist (`Ettin-1B`)** *(Open-Weights)* | **2.2 GiB** | **37.3%** *(1/25 FP)* | **12.9%** | **0 / 100** | **49.7%** | **0.934 / 0.902 / 0.891** | **45 / 13 ms** |
+| **Polaris-Mist Pro (`Qwen3-8B Sel-Bi`)** | 14.7 GiB | **20.0%** *(2/25 FP)* | **14.2%** | 3 / 100 | **66.2%** | **0.933 / 0.904 / 0.911** | 75 / 52 ms |
 
 <p align="center">
-  <img src="assets/fig3_suite_e_slices.png" width="94%" alt="Blind Chaotic OOD Suite E Breakdown Across 8 Document Modalities"/>
+  <img src="assets/fig2_public_and_ablation.png" width="48%" alt="Public OOD Generalization & Layerwise Unmasking Ablation"/>
+  <img src="assets/fig3_security_and_calibration.png" width="48%" alt="Adversarial Sanitization & 2D Calibration Frontier"/>
+</p>
+
+<p align="center">
+  <img src="assets/fig4_privacy_utility_and_slices.png" width="96%" alt="Privacy-Utility Tradeoff & Blind Modality Breakdown"/>
 </p>
 
 ### 2. Reproduce Public Benchmark Scores
 
 ```bash
 pip install ".[benchmarks]"
-python benchmarks/evaluate_public.py --model RightWayAI/Polaris-Mist
+python benchmarks/evaluate_public.py --model RightWayAI/Polaris-Mist --max-docs 500
 ```
 
-Sanitized aggregate metrics and cryptographic audit digests for frozen enterprise evaluation suites are provided in [`results/benchmark_summary.json`](results/benchmark_summary.json).
+Aggregate empirical tables and validation metadata are archived in [`results/benchmark_summary.json`](results/benchmark_summary.json).
 
 ---
 
@@ -130,17 +146,18 @@ Sanitized aggregate metrics and cryptographic audit digests for frozen enterpris
 
 ## Open-Weights vs. Polaris-Mist Enterprise
 
-| Feature | **Polaris-Mist** *(Open-Weights)* | **Polaris-Mist Pro & Gateway** *(Enterprise)* |
+| Feature | **Polaris-Mist (`Ettin-1B`)** *(Open-Weights)* | **Polaris-Mist Pro (`Qwen3-8B Sel-Bi`) & Cloud Gateway** |
 | :--- | :---: | :---: |
 | **License** | Apache-2.0 | Commercial License |
-| **Inference Footprint** | **4.51 GiB** BF16 VRAM (or CPU) | 15.2–17.6 GiB BF16 VRAM (Single RTX 4090 / L4) |
-| **Throughput Latency** | **9–21 ms / doc** | 20–100 ms / doc |
-| **Blind Chaotic OOD (`Suite E`) Strict EM / Coverage** | 73.4% EM / 0.9973 IoU F1 | **81.2% EM / 0.9987 IoU F1 (99.56% Char Recall)** |
-| **Negative False-Alarm Rate (`Suites A–E`)** | **0 / 29 (0.0%)** | **0 / 29 (0.0%)** |
-| **High-Concurrency Rust Redaction/Restoration Gateway** | — | Included (Stateful Reversible Token Vault & Policy Engine) |
-| **On-Premise Air-Gapped Deployment & SLA** | — | Included |
+| **Architecture** | 1.0B Native 8K Encoder (`ModernBertModel`) + 49-Tag CRF | 8B Selective-Bi (`L0–17` Causal / `L18–35` Bi) + $\mathcal{R}_{\text{iso}}$ + 49-Tag CRF |
+| **Inference Footprint** | **2.2 GiB** BF16 VRAM (or CPU) | **14.7 GiB** BF16 VRAM (Single NVIDIA L4 / RTX 4090) |
+| **Throughput Latency** | **13 ms / doc** (`BS=8`) · **45 ms** (`BS=1`) | **52 ms / doc** (`BS=8`) · **75 ms** (`BS=1`) |
+| **`CredDetX` Secret Breach / `Code-Neg` FP** | **12.9%** / **0 / 100 (0.0%)** | **14.2%** / **3 / 100** |
+| **Blind `Suite F` Breach (`DocLeak@1_cnt`)** | **37.3%** (`95%` Homoglyph Char Recall w/ Sanitizer) | **20.0%** (`97%` Homoglyph/WB-HotFlip Char Recall w/ Sanitizer) |
+| **Development `Suites A–E` Strict Document EM** | 139 / 180 (`0 / 29` Neg FP) | **164 / 180 (`91.1%`)** |
+| **Production Rust Vault Gateway & Live Cloud SLA** | Local Python SDK (`PolarisReversibleGateway`) | Managed Cloud API ([getpolaris.us/mist/api](https://getpolaris.us/mist/api/)) & Air-Gapped On-Prem |
 
-For enterprise licensing, on-premise gateway deployment, or custom domain adaptation, visit **[rightway.ai](https://rightway.ai)** or contact **`evan@rightway.ai`**.
+For enterprise licensing, high-concurrency Rust gateway deployment, or custom domain adaptation, visit **[rightway.ai](https://rightway.ai)** or contact **`evan@rightway.ai`**.
 
 ---
 
@@ -150,7 +167,7 @@ If you use Polaris-Mist in your research or engineering systems, please cite our
 
 ```bibtex
 @article{liu2026polarismist,
-  title   = {Polaris-Mist: Enterprise Semantic Redaction via Unmasked Bidirectional LLMs and Punctuation-Isolated CRFs},
+  title   = {Polaris-Mist: Enterprise Semantic Redaction via Selective Bidirectional Unmasking, Interval-Projecting Sanitization, and Cryptographic Reversible Gateways},
   author  = {Liu, Jinyuan and Zhao, Zhicheng and Han, Xinyi and Ma, Ziwen},
   journal = {arXiv preprint arXiv:2612.00074},
   year    = {2026},
