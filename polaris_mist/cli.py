@@ -2,22 +2,27 @@
 
 Subcommands:
   polaris-mist agents                       Discover installed local AI agents and their shield routing status.
-  polaris-mist enable [agents...]           Start background shield & wire selected agents (default: codex, claude).
+  polaris-mist enable [agents...]           Start background shield & wire selected agents (default: codex, claude,
+                                            plus native Antigravity per-chat plugin when Antigravity is installed).
                                             Examples:
                                               polaris-mist enable
+                                              polaris-mist enable antigravity
+                                              polaris-mist enable --only antigravity
                                               polaris-mist enable claude
-                                              polaris-mist enable --only claude
-                                              polaris-mist enable codex aider
                                               polaris-mist enable --daemon-only
   polaris-mist disable [agents...]          Unwire selected agents (keeping daemon up) or stop everything.
                                             Examples:
                                               polaris-mist disable codex
+                                              polaris-mist disable antigravity
                                               polaris-mist disable --keep-daemon
                                               polaris-mist disable
-  polaris-mist run <cmd> [args...]          Run a single OpenAI/Anthropic-compatible agent session through the shield
-                                            without modifying global config files (e.g. `polaris-mist run claude`).
-  polaris-mist wrap <cli> [args...]         Wrap closed-protocol headless CLIs (`agy`, `gemini`) via warm ~45ms
-                                            prompt redaction & response restoration (e.g. `polaris-mist wrap agy -p "..."`).
+  polaris-mist session <action>             Manage per-conversation Antigravity protection (`list`, `on`, `off`,
+                                            `mode <opt-in|all>`, `restore`). Users can also toggle `#mist-on` / `#mist-off`
+                                            directly inside any Antigravity chat box.
+  polaris-mist run <cmd> [args...]          Run a single agent session through the shield without modifying global
+                                            config files (`claude`, `codex`, `agy`, `aider`, `opencode`).
+  polaris-mist wrap <cli> [args...]         Wrap closed-protocol headless CLIs (`agy -p`, `gemini -p`) via warm ~45ms
+                                            prompt redaction & response restoration.
   polaris-mist env                          Print shell export statements (`eval "$(polaris-mist env)"`).
   polaris-mist status                       Show daemon health, protected desktop agents, and redacted span count.
   polaris-mist audit                        Inspect recent redacted turns (zero plaintext secrets stored).
@@ -39,8 +44,19 @@ import subprocess
 import sys
 import time
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any
+
+from polaris_mist.antigravity_plugin import (
+    PLUGIN_DIR as ANTIGRAVITY_PLUGIN_DIR,
+    install_antigravity_plugin,
+    is_antigravity_plugin_installed,
+    load_session_state,
+    set_conversation_enabled,
+    set_default_mode,
+    uninstall_antigravity_plugin,
+)
 
 STATE_DIR = Path.home() / ".polaris-mist"
 BACKUP_DIR = STATE_DIR / "backups"
@@ -58,7 +74,7 @@ AIDER_CONFIG = Path.home() / ".aider.conf.yml"
 MIST_MANAGED_COMMENT = "# [polaris-mist-shield] managed line"
 MIST_TOML_COMMENT = MIST_MANAGED_COMMENT
 
-WIRABLE_AGENTS = ("codex", "claude", "aider")
+WIRABLE_AGENTS = ("codex", "claude", "antigravity", "aider")
 DEFAULT_ENABLE_AGENTS = ("codex", "claude")
 
 WRAP_GUARD_NOTE = (
@@ -354,16 +370,16 @@ AGENT_ADAPTERS: dict[str, dict[str, Any]] = {
         "is_wired": lambda _url: False,
         "usage_hint": "polaris-mist run opencode",
     },
-    "agy": {
-        "label": "Google Antigravity CLI (agy)",
-        "config_path": Path.home() / ".gemini" / "antigravity-cli",
+    "antigravity": {
+        "label": "Google Antigravity (App, IDE & agy CLI)",
+        "config_path": ANTIGRAVITY_PLUGIN_DIR,
         "binaries": ("agy",),
-        "app_paths": (Path("/Applications/Antigravity.app"),),
-        "mode": "prompt-wrap",
-        "wire": None,
-        "unwire": None,
-        "is_wired": lambda _url: False,
-        "usage_hint": 'polaris-mist wrap agy -p "your sensitive prompt"',
+        "app_paths": (Path("/Applications/Antigravity.app"), Path.home() / ".gemini" / "antigravity"),
+        "mode": "per-chat-plugin",
+        "wire": lambda url: bool(install_antigravity_plugin(url)),
+        "unwire": lambda _url: uninstall_antigravity_plugin(),
+        "is_wired": lambda _url: is_antigravity_plugin_installed(),
+        "usage_hint": "polaris-mist enable antigravity (then send #mist-on in chat, or: polaris-mist run agy)",
     },
     "gemini": {
         "label": "Google Gemini CLI",
@@ -386,8 +402,9 @@ AGENT_ALIASES = {
     "claude_code": "claude",
     "aider": "aider",
     "opencode": "opencode",
-    "agy": "agy",
-    "antigravity": "agy",
+    "agy": "antigravity",
+    "antigravity": "antigravity",
+    "antigravity-ide": "antigravity",
     "gemini": "gemini",
     "gemini-cli": "gemini",
     "gemini_cli": "gemini",
@@ -414,13 +431,22 @@ def _find_binary(name: str) -> str | None:
     return None
 
 
+def _is_antigravity_present() -> bool:
+    spec = AGENT_ADAPTERS["antigravity"]
+    return bool(
+        any(_find_binary(b) for b in spec["binaries"])
+        or any(p.exists() for p in spec["app_paths"])
+        or spec["config_path"].exists()
+    )
+
+
 def _discover_agents(shield_url: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for key, spec in AGENT_ADAPTERS.items():
         bin_path = next((p for b in spec["binaries"] if (p := _find_binary(b))), None)
         app_exists = any(p.exists() for p in spec["app_paths"])
         cfg_exists = spec["config_path"].exists()
-        installed = bool(bin_path or app_exists or (key in ("codex", "claude") and cfg_exists))
+        installed = bool(bin_path or app_exists or (key in ("codex", "claude", "antigravity") and cfg_exists))
         wired = bool(spec["is_wired"](shield_url))
         rows.append(
             {
@@ -430,7 +456,7 @@ def _discover_agents(shield_url: str) -> list[dict[str, Any]]:
                 "binary": bin_path,
                 "mode": spec["mode"],
                 "globally_enabled": wired,
-                "config_path": str(spec["config_path"]) if spec["mode"] == "config-wire" else None,
+                "config_path": str(spec["config_path"]) if spec["mode"] in ("config-wire", "per-chat-plugin") else None,
                 "how_to_use": spec["usage_hint"],
             }
         )
@@ -603,20 +629,24 @@ def cmd_agents(args: argparse.Namespace) -> int:
         return 0
 
     daemon_badge = f"RUNNING ({h.get('device', 'ok').upper()} @ {url})" if h else f"STOPPED ({url})"
+    agy_mode = load_session_state().get("mode", "opt-in")
     print(f"🛡  Polaris-Mist Local Shield : {daemon_badge}\n")
-    print(f"{'AGENT':<10} {'INSTALLED':<11} {'ROUTING':<19} {'HOW TO PROTECT'}")
-    print("─" * 84)
+    print(f"{'AGENT':<12} {'INSTALLED':<10} {'ROUTING':<22} {'HOW TO PROTECT'}")
+    print("─" * 92)
     for row in agents:
         inst = "yes" if row["installed"] else "no"
         if row["globally_enabled"]:
-            routing = "PROTECTED (global)"
+            if row["agent"] == "antigravity":
+                routing = "PROTECTED (all chats)" if agy_mode == "all" else "PROTECTED (#mist-on)"
+            else:
+                routing = "PROTECTED (global)"
         elif row["mode"] == "session-run":
             routing = "on-demand (run)"
         elif row["mode"] == "prompt-wrap":
             routing = "on-demand (wrap)"
         else:
             routing = "direct (unwired)"
-        print(f"{row['agent']:<10} {inst:<11} {routing:<19} {row['how_to_use']}")
+        print(f"{row['agent']:<12} {inst:<10} {routing:<22} {row['how_to_use']}")
     return 0
 
 
@@ -649,6 +679,8 @@ def cmd_enable(args: argparse.Namespace) -> int:
             selected = parsed
     else:
         selected = list(DEFAULT_ENABLE_AGENTS)
+        if _is_antigravity_present():
+            selected.append("antigravity")
 
     explicit_unwire: set[str] = set()
     if args.no_codex:
@@ -657,6 +689,9 @@ def cmd_enable(args: argparse.Namespace) -> int:
     if args.no_claude:
         selected = [a for a in selected if a != "claude"]
         explicit_unwire.add("claude")
+    if args.no_antigravity:
+        selected = [a for a in selected if a != "antigravity"]
+        explicit_unwire.add("antigravity")
     if args.no_aider:
         selected = [a for a in selected if a != "aider"]
         explicit_unwire.add("aider")
@@ -684,7 +719,8 @@ def cmd_enable(args: argparse.Namespace) -> int:
     for agent_key in selected:
         spec = AGENT_ADAPTERS[agent_key]
         spec["wire"](url)
-        wired_desc.append(f"{spec['label']} -> {spec['config_path']}")
+        suffix = " (per-chat opt-in: send #mist-on in any chat)" if agent_key == "antigravity" else ""
+        wired_desc.append(f"{spec['label']} -> {spec['config_path']}{suffix}")
 
     for agent_key in sorted(explicit_unwire):
         spec = AGENT_ADAPTERS[agent_key]
@@ -703,7 +739,8 @@ def cmd_enable(args: argparse.Namespace) -> int:
     for u in unwired_desc:
         print(f"   ↺ Unwired    : {u}")
     print("   • List & manage agents  : `polaris-mist agents`")
-    print("   • Single-session run    : `polaris-mist run claude` / `polaris-mist wrap agy -p \"...\"`")
+    print("   • Antigravity per-chat  : Send `#mist-on` / `#mist-off` in any Antigravity chat")
+    print("   • Single-session run    : `polaris-mist run claude` / `polaris-mist run agy`")
     print("   • Inspect live activity : `polaris-mist audit`")
     print("   • Turn off anytime      : `polaris-mist disable [agent]`")
     print("═" * 74)
@@ -780,13 +817,116 @@ def cmd_env(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_interactive_agy(
+    resolved_bin: str,
+    extra_args: list[str],
+    child_env: dict[str, str],
+    host: str,
+    port: int,
+) -> int:
+    """Multi-turn interactive terminal chat over `agy --input-format stream-json --output-format stream-json`."""
+    session_id = f"agy_run_{uuid.uuid4().hex[:16]}"
+    env = dict(child_env)
+    env["POLARIS_MIST_FORCE_ACTIVE"] = "1"
+    env["POLARIS_MIST_SESSION_ID"] = session_id
+    env["POLARIS_MIST_PRE_REDACTED"] = "1"
+
+    cmd = [resolved_bin, "--input-format", "stream-json", "--output-format", "stream-json", *extra_args]
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=sys.stderr,
+        text=True,
+        bufsize=1,
+        env=env,
+    )
+    assert proc.stdin is not None and proc.stdout is not None
+
+    print("🛡  Polaris-Mist Interactive Antigravity Session (type /exit or Ctrl-D to quit)", file=sys.stderr)
+    turn_idx = 0
+    try:
+        while True:
+            if proc.poll() is not None:
+                break
+            try:
+                user_line = input("agy[mist]> ").strip()
+            except EOFError:
+                break
+            if not user_line:
+                continue
+            if user_line.lower() in ("/exit", "/quit", "exit", "quit"):
+                break
+
+            red = _post_shield_json(
+                host,
+                port,
+                "/local/redact",
+                {"text": user_line, "session_id": session_id, "protocol": "run_agy"},
+            )
+            red_text = red["redacted_text"]
+            if turn_idx == 0:
+                red_text = WRAP_GUARD_NOTE + red_text
+            turn_idx += 1
+            if red.get("mentions"):
+                print(f"   [🛡 Redacted {len(red['mentions'])} sensitive span(s) locally]", file=sys.stderr)
+
+            msg_obj = {"event": "user", "message": {"content": red_text}}
+            proc.stdin.write(json.dumps(msg_obj, ensure_ascii=False) + "\n")
+            proc.stdin.flush()
+
+            while True:
+                raw_line = proc.stdout.readline()
+                if not raw_line:
+                    break
+                raw_line = raw_line.strip()
+                if not raw_line:
+                    continue
+                try:
+                    evt = json.loads(raw_line)
+                except Exception:
+                    continue
+                etype = evt.get("event")
+                if etype == "step_update":
+                    su = evt.get("step_update") or {}
+                    if su.get("step_type") == "tool" and su.get("state") == "ACTIVE" and su.get("tool_name"):
+                        print(f"   [⚙ {su['tool_name']}]", file=sys.stderr)
+                elif etype == "result":
+                    res_obj = evt.get("result") or {}
+                    resp_text = res_obj.get("response") or ""
+                    if resp_text:
+                        restored = _post_shield_json(
+                            host,
+                            port,
+                            "/local/restore",
+                            {"text": resp_text, "session_id": session_id, "sink": "INTERNAL_AUTHORIZED"},
+                        )["restored_text"]
+                        sys.stdout.write(restored if restored.endswith("\n") else restored + "\n")
+                        sys.stdout.flush()
+                    if res_obj.get("error"):
+                        print(f"   [error] {res_obj['error']}", file=sys.stderr)
+                    break
+    except KeyboardInterrupt:
+        print("", file=sys.stderr)
+    finally:
+        try:
+            proc.stdin.close()
+        except Exception:
+            pass
+        try:
+            proc.wait(timeout=3)
+        except Exception:
+            proc.terminate()
+    return proc.returncode or 0
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     cmd_tokens = list(args.cmd)
     if cmd_tokens and cmd_tokens[0] == "--":
         cmd_tokens = cmd_tokens[1:]
     if not cmd_tokens:
         print("Usage: polaris-mist run <agent_or_command> [args...]", file=sys.stderr)
-        print("Examples:\n  polaris-mist run claude\n  polaris-mist run codex\n  polaris-mist run aider", file=sys.stderr)
+        print("Examples:\n  polaris-mist run claude\n  polaris-mist run codex\n  polaris-mist run agy\n  polaris-mist run aider", file=sys.stderr)
         return 2
 
     _ensure_daemon_up(args.host, args.port, args.model, args.device)
@@ -800,6 +940,24 @@ def cmd_run(args: argparse.Namespace) -> int:
     bin_parent = str(Path(resolved_bin).parent)
     if bin_parent and bin_parent != ".":
         child_env["PATH"] = f"{bin_parent}{os.pathsep}{child_env.get('PATH', '')}"
+
+    if Path(resolved_bin).name == "agy":
+        rest_flags = cmd_tokens[1:]
+        if any(
+            t in ("-p", "--print", "--prompt") or t.startswith(("-p=", "--print=", "--prompt="))
+            for t in rest_flags
+        ):
+            wrap_ns = argparse.Namespace(
+                host=args.host,
+                port=args.port,
+                model=args.model,
+                device=args.device,
+                session=None,
+                sink="INTERNAL_AUTHORIZED",
+                cmd=cmd_tokens,
+            )
+            return cmd_wrap(wrap_ns)
+        return _run_interactive_agy(resolved_bin, rest_flags, child_env, args.host, args.port)
 
     final_cmd = [resolved_bin, *cmd_tokens[1:]]
     # OpenAI Codex CLI reads `openai_base_url` from `~/.codex/config.toml`; `-c` overrides it for this run only.
@@ -872,6 +1030,9 @@ def cmd_wrap(args: argparse.Namespace) -> int:
         return 2
 
     child_env = os.environ.copy()
+    child_env["POLARIS_MIST_FORCE_ACTIVE"] = "1"
+    child_env["POLARIS_MIST_SESSION_ID"] = session_id
+    child_env["POLARIS_MIST_PRE_REDACTED"] = "1"
     bin_parent = str(Path(resolved_bin).parent)
     if bin_parent and bin_parent != ".":
         child_env["PATH"] = f"{bin_parent}{os.pathsep}{child_env.get('PATH', '')}"
@@ -896,14 +1057,82 @@ def cmd_wrap(args: argparse.Namespace) -> int:
     return proc.returncode
 
 
+def cmd_session(args: argparse.Namespace) -> int:
+    url = _shield_url(args.host, args.port)
+    action = args.action
+    if action == "list":
+        state = load_session_state()
+        h = _get_health(args.host, args.port)
+        out = {
+            "plugin_installed": is_antigravity_plugin_installed(),
+            "plugin_dir": str(ANTIGRAVITY_PLUGIN_DIR),
+            "daemon_running": h is not None,
+            "shield_url": state.get("shield_url", url),
+            "default_mode": state.get("mode", "opt-in"),
+            "active_conversations": list((state.get("active_conversations") or {}).keys()),
+            "muted_conversations": state.get("muted_conversations") or [],
+        }
+        print(json.dumps(out, indent=2, ensure_ascii=False))
+        return 0
+
+    if action in ("on", "off"):
+        conv_id = (args.target or os.environ.get("ANTIGRAVITY_CONVERSATION_ID") or "").strip()
+        if not conv_id:
+            print(f"Usage: polaris-mist session {action} <conversation_id>", file=sys.stderr)
+            return 2
+        enabled = action == "on"
+        set_conversation_enabled(conv_id, enabled)
+        status_word = "ENABLED" if enabled else "DISABLED"
+        print(f"🛡  Polaris-Mist protection {status_word} for Antigravity conversation: {conv_id}")
+        return 0
+
+    if action == "mode":
+        target_mode = (args.target or "").strip().lower()
+        if target_mode not in ("opt-in", "all"):
+            print("Usage: polaris-mist session mode <opt-in|all>", file=sys.stderr)
+            return 2
+        set_default_mode(target_mode)
+        desc = (
+            "0ms passthrough by default; type #mist-on in any chat to enable"
+            if target_mode == "opt-in"
+            else "all Antigravity chats protected by default; type #mist-off to mute one"
+        )
+        print(f"🛡  Antigravity default session mode set to '{target_mode}' ({desc}).")
+        return 0
+
+    if action == "restore":
+        raw_text = args.target if args.target is not None else sys.stdin.read()
+        if not raw_text:
+            print("Usage: polaris-mist session restore [--session <sid>] <text>", file=sys.stderr)
+            return 2
+        conv_env = (os.environ.get("ANTIGRAVITY_CONVERSATION_ID") or "").strip()
+        sid = args.session or (f"agy_{conv_env[:24]}" if conv_env else "desktop_default")
+        res = _post_shield_json(
+            args.host,
+            args.port,
+            "/local/restore",
+            {"text": raw_text, "session_id": sid, "sink": "INTERNAL_AUTHORIZED"},
+        )
+        sys.stdout.write(res["restored_text"])
+        if not res["restored_text"].endswith("\n"):
+            sys.stdout.write("\n")
+        return 0
+
+    return 2
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     url = _shield_url(args.host, args.port)
     h = _get_health(args.host, args.port)
+    agy_state = load_session_state()
     out = {
         "daemon_running": h is not None,
         "shield_url": url,
         "codex_wired": is_codex_wired(url),
         "claude_code_wired": is_claude_wired(url),
+        "antigravity_plugin_installed": is_antigravity_plugin_installed(),
+        "antigravity_mode": agy_state.get("mode", "opt-in"),
+        "antigravity_active_conversations": len(agy_state.get("active_conversations") or {}),
         "aider_wired": is_aider_wired(url),
         "launch_agent_installed": LAUNCH_AGENT_PLIST.exists(),
         "systemd_unit_installed": SYSTEMD_UNIT_PATH.exists(),
@@ -951,7 +1180,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 
 def main() -> None:
-    subcommands = {"agents", "enable", "disable", "run", "wrap", "env", "status", "audit", "serve"}
+    subcommands = {"agents", "enable", "disable", "session", "run", "wrap", "env", "status", "audit", "serve"}
     # Backward compatibility: `polaris-mist --text "..." --redact` delegates directly to pipeline CLI
     if len(sys.argv) > 1 and sys.argv[1] not in subcommands and sys.argv[1] not in ("-h", "--help"):
         from polaris_mist.pipeline import main as pipeline_main
@@ -974,9 +1203,9 @@ def main() -> None:
     p_en.add_argument(
         "targets",
         nargs="*",
-        help="Optional agent names to wire (codex, claude, aider, all, none). Default: codex claude",
+        help="Optional agent names to wire (codex, claude, antigravity, aider, all, none). Default: codex claude (+ antigravity if installed)",
     )
-    p_en.add_argument("--agents", dest="agents_opt", action="append", help="Comma-separated agents to enable (e.g. claude,aider)")
+    p_en.add_argument("--agents", dest="agents_opt", action="append", help="Comma-separated agents to enable (e.g. claude,antigravity)")
     p_en.add_argument("--only", action="append", help="Enable ONLY these agent(s) and unwire any other previously wired agents")
     p_en.add_argument("--daemon-only", action="store_true", help="Start background daemon without modifying any global agent config files")
     p_en.add_argument("--host", default="127.0.0.1")
@@ -985,6 +1214,7 @@ def main() -> None:
     p_en.add_argument("--device", default=None, choices=["mps", "cuda", "cpu"])
     p_en.add_argument("--no-codex", action="store_true", help="Exclude (and unwire) ~/.codex/config.toml")
     p_en.add_argument("--no-claude", action="store_true", help="Exclude (and unwire) ~/.claude/settings.json")
+    p_en.add_argument("--no-antigravity", action="store_true", help="Exclude (and uninstall) ~/.gemini/config/plugins/polaris-mist")
     p_en.add_argument("--no-aider", action="store_true", help="Exclude (and unwire) ~/.aider.conf.yml")
 
     p_dis = sub.add_parser("disable", help="Unwire specific agent(s) or stop the background shield completely")
@@ -998,7 +1228,14 @@ def main() -> None:
     p_dis.add_argument("--host", default="127.0.0.1")
     p_dis.add_argument("--port", type=int, default=8787)
 
-    p_run = sub.add_parser("run", help="Launch a single OpenAI/Anthropic-compatible agent session through the shield")
+    p_sess = sub.add_parser("session", help="Manage per-conversation Antigravity protection (`list`, `on`, `off`, `mode`, `restore`)")
+    p_sess.add_argument("action", choices=["list", "on", "off", "mode", "restore"])
+    p_sess.add_argument("target", nargs="?", default=None, help="Conversation ID (for on/off), mode (opt-in|all), or text (for restore)")
+    p_sess.add_argument("--session", default=None, help="Session vault ID override for `restore`")
+    p_sess.add_argument("--host", default="127.0.0.1")
+    p_sess.add_argument("--port", type=int, default=8787)
+
+    p_run = sub.add_parser("run", help="Launch a single agent session through the shield (`claude`, `codex`, `agy`, `aider`, `opencode`)")
     p_run.add_argument("--host", default="127.0.0.1")
     p_run.add_argument("--port", type=int, default=8787)
     p_run.add_argument("--model", default="RightWayAI/Polaris-Mist")
@@ -1047,6 +1284,8 @@ def main() -> None:
         raise SystemExit(cmd_enable(args))
     if args.command == "disable":
         raise SystemExit(cmd_disable(args))
+    if args.command == "session":
+        raise SystemExit(cmd_session(args))
     if args.command == "run":
         raise SystemExit(cmd_run(args))
     if args.command == "wrap":

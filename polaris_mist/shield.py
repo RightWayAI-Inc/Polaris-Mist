@@ -210,17 +210,65 @@ class MistShieldEngine:
                 return cached[0], cached[1], True
 
         gw = self.get_gateway(session_id)
+        auth_tokens: list[tuple[int, int, str]] = []
+        if gw._vault_log and "[" in text:
+            for m_tok in PolarisReversibleGateway._TOK_RE.finditer(text):
+                if m_tok.group(1) == "":
+                    cand_phi = f"[{m_tok.group(2)}]"
+                    if cand_phi in gw._vault_log:
+                        auth_tokens.append((m_tok.start(), m_tok.end(), cand_phi))
+
         with self._gpu_lock:
             if self.device == "mps":
                 torch.mps.synchronize()
-            env = self.pipe.pseudonymize(text, gateway=gw, doc_id=digest[:12])
+            if not auth_tokens:
+                env = self.pipe.pseudonymize(text, gateway=gw, doc_id=digest[:12])
+                sanitized = env["pseudonymized_text"]
+                mentions = env["mentions"]
+            else:
+                raw_mentions = self.pipe.detect(
+                    text,
+                    include_char_offsets=True,
+                    sanitize_unicode=True,
+                    use_recommended_calibration=True,
+                )
+                mentions = [
+                    m
+                    for m in raw_mentions
+                    if m.get("start", -1) >= 0
+                    and m.get("end", -1) > m["start"]
+                    and not any(m["start"] < tb and m["end"] > ta for ta, tb, _ in auth_tokens)
+                ]
+                out_parts: list[str] = []
+                cur = 0
+                doc_tag = digest[:12]
+                for ta, tb, phi in auth_tokens:
+                    if ta > cur:
+                        seg = text[cur:ta]
+                        seg_spans = [
+                            (m["start"] - cur, m["end"] - cur, m["kind"])
+                            for m in mentions
+                            if m["start"] >= cur and m["end"] <= ta
+                        ]
+                        out_parts.append(gw.pseudonymize(seg, seg_spans, doc_id=doc_tag))
+                    out_parts.append(phi)
+                    cur = tb
+                if cur < len(text):
+                    seg = text[cur:]
+                    seg_spans = [
+                        (m["start"] - cur, m["end"] - cur, m["kind"])
+                        for m in mentions
+                        if m["start"] >= cur and m["end"] <= len(text)
+                    ]
+                    out_parts.append(gw.pseudonymize(seg, seg_spans, doc_id=doc_tag))
+                sanitized = "".join(out_parts)
             if self.device == "mps":
                 torch.mps.synchronize()
 
-        sanitized = env["pseudonymized_text"]
-        mentions = env["mentions"]
         with self._cache_lock:
             self._text_cache[key] = (sanitized, mentions)
+            san_digest = hashlib.sha256(sanitized.encode("utf-8")).hexdigest()
+            self._text_cache[(session_id, san_digest)] = (sanitized, [])
             while len(self._text_cache) > self._max_text_cache:
                 self._text_cache.popitem(last=False)
             self.total_spans_redacted += len(mentions)
