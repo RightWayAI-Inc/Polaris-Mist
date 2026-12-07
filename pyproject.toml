@@ -47,4 +47,4 @@ Demo = "https://huggingface.co/spaces/RightWayAI/Polaris-Mist-Demo"
 include = ["polaris_mist*"]
 
 [tool.setuptools.package-data]
-polaris_mist = ["uts39_skeletons.json"]
+polaris_mist = ["uts39_skeletons.json", "rightway_logo.png"]

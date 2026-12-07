@@ -203,12 +203,15 @@ def install_antigravity_plugin(shield_url: str = "http://127.0.0.1:8787") -> Pat
     (PLUGIN_DIR / "hooks").mkdir(parents=True, exist_ok=True)
     (PLUGIN_DIR / "skills" / "polaris-mist").mkdir(parents=True, exist_ok=True)
 
+    bundled_png = Path(__file__).with_name("rightway_logo.png")
+    use_png = bundled_png.is_file()
+
     plugin_manifest = {
         "name": "polaris-mist",
         "displayName": "Polaris-Mist Privacy Shield",
         "version": "2.4.0",
         "description": "Per-conversation local DLP & reversible semantic redaction for Antigravity. Zero overhead on normal chats; type #mist-on in any chat to protect file reads, file writes, and prompts locally.",
-        "logo": "assets/logo.svg",
+        "logo": "assets/logo.png" if use_png else "assets/logo.svg",
         "author": {"name": "RightWay AI", "url": "https://rightway.ai"},
         "homepage": "https://huggingface.co/RightWayAI/Polaris-Mist",
         "repository": "https://github.com/RightWayAI-Inc/Polaris-Mist",
@@ -221,7 +224,11 @@ def install_antigravity_plugin(shield_url: str = "http://127.0.0.1:8787") -> Pat
     (PLUGIN_DIR / "plugin.json").write_text(
         json.dumps(plugin_manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
-    (PLUGIN_DIR / "assets" / "logo.svg").write_text(LOGO_SVG, encoding="utf-8")
+    if use_png:
+        shutil.copy2(bundled_png, PLUGIN_DIR / "assets" / "logo.png")
+        (PLUGIN_DIR / "assets" / "logo.svg").unlink(missing_ok=True)
+    else:
+        (PLUGIN_DIR / "assets" / "logo.svg").write_text(LOGO_SVG, encoding="utf-8")
 
     # Copy this standalone stdlib hook script into the plugin directory so hooks run in ~15ms
     # with zero external package imports even outside the uv virtualenv.
