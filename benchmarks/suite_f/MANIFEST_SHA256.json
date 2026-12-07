@@ -1,0 +1,18 @@
+{
+  "benchmark": "Polaris-Mist Blind Suite F & Reversible Gateway QA Suite",
+  "license": "Apache-2.0",
+  "num_documents_suite_f": 100,
+  "num_sensitive_docs": 75,
+  "num_hard_negative_docs": 25,
+  "two_annotator_cohen_kappa": 0.9915,
+  "files_sha256": {
+    "eval_suite_f_blind.json": "5d34e71343a14b3b26f25ff1f07045cd68962cc7449afd8d6a621aeede4a0862",
+    "eval_suite_f_blind_annotator2.json": "cf3dc0f1cea64267786fef85ac381638823842c92863254c470252ee51aea440",
+    "blind_suite_f_50_tasks.json": "5a43669ec778c1120fb122fa9ea8cf6d711593c8ee3bdb65aea924b0f29af763",
+    "homoglyph_multiturn_20_tasks.json": "2a51b51b83931f6e9c0c255f902ff169f2e8713c6bdfee8120c66647ac247db2",
+    "homoglyph_multiturn_40_tasks.json": "f489456ada8b4d15d85cfe0c28d9606711045e18e682aa507aeaa9e7a411e2ce"
+  },
+  "canonical_task_set_sha256": {
+    "blind_suite_f_50_task_ids": "c159947b5957cc0316153183f16c1911e212ecfeb8d0dd6cc2233da89216ca24"
+  }
+}

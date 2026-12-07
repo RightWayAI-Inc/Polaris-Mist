@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "polaris-mist"
+version = "2.3.0"
+description = "Polaris-Mist: Enterprise LLM Data-Loss-Prevention Gateway via Selective Bidirectional Unmasking, Decoupled Risk Calibration, and Reversible Pseudonymization"
+readme = "README.md"
+license = {text = "Apache-2.0"}
+requires-python = ">=3.10"
+authors = [
+  {name = "Jinyuan Liu", email = "evan@rightway.ai"},
+  {name = "Zhicheng Zhao", email = "zc@rightway.ai"},
+  {name = "Xinyi Han", email = "xinyi@rightway.ai"},
+  {name = "Ziwen Ma"}
+]
+keywords = ["dlp", "pii", "redaction", "pseudonymization", "privacy-gateway", "crf", "enterprise-security", "polaris-mist"]
+dependencies = [
+  "torch>=2.4.0",
+  "transformers>=4.48.0",
+  "huggingface_hub>=0.26.0",
+  "safetensors>=0.4.3",
+  "cryptography>=42.0.0",
+  "httpx>=0.27.0",
+  "starlette>=0.40.0",
+  "uvicorn>=0.30.0",
+  "zstandard>=0.22.0",
+]
+
+[project.optional-dependencies]
+lora = ["peft>=0.13.0"]
+benchmarks = ["datasets>=3.0.0"]
+
+[project.scripts]
+polaris-mist = "polaris_mist.cli:main"
+
+[project.urls]
+Homepage = "https://rightway.ai"
+Paper = "https://arxiv.org/abs/2612.00074"
+Repository = "https://github.com/RightWayAI-Inc/Polaris-Mist"
+Model = "https://huggingface.co/RightWayAI/Polaris-Mist"
+Dataset = "https://huggingface.co/datasets/RightWayAI/Polaris-Mist-Suite-F"
+Demo = "https://huggingface.co/spaces/RightWayAI/Polaris-Mist-Demo"
+
+[tool.setuptools.packages.find]
+include = ["polaris_mist*"]
+
+[tool.setuptools.package-data]
+polaris_mist = ["uts39_skeletons.json"]

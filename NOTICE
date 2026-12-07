@@ -1,0 +1,9 @@
+Polaris-Mist
+Copyright 2026 RightWay AI, Inc. (https://rightway.ai)
+
+This product includes software and open-weight architecture components developed at
+RightWay AI Research (arXiv:2612.00074).
+
+Portions of the open-weights contextualizer checkpoint incorporate pretrained
+transformer representations licensed under the Apache License, Version 2.0
+(EuroBERT, Boizard et al., 2025).

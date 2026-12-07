@@ -1,0 +1,126 @@
+{
+  "paper": "arXiv:2612.00074 (v2)",
+  "sdk_version": "2.1.0",
+  "title": "Polaris-Mist: Enterprise Semantic Redaction via Selective Bidirectional Unmasking, Interval-Projecting Sanitization, and Cryptographic Reversible Gateways",
+  "policy": "100% pure-model deep learning inference with offline interval-projecting UTS #39 sanitization and exact 49-tag BIOES Viterbi decoding (zero business regex, zero blacklists, zero NER post-guards)",
+  "checkpoint_and_calibration_selection": "Selected strictly on held-out 760-doc valid_clean.jsonl (598 sensitive + 162 hard-negative documents; zero test-set peeking)",
+  "models": {
+    "Polaris-Mist": {
+      "tier": "Open-Weights (Apache-2.0, HuggingFace RightWayAI/Polaris-Mist)",
+      "architecture": "1.0B Native 8K Bidirectional Encoder (ModernBertModel) + 49-Tag BIOES CRF",
+      "inference_vram_bf16_gib": 2.2,
+      "latency_ms_bs1": 45.0,
+      "latency_ms_bs8": 13.0,
+      "calibration_default": {
+        "beta_nc": 0.0,
+        "beta_cl": 0.1
+      },
+      "public_benchmarks_1500": {
+        "nemotron_pii_500_span_f1": 0.9338,
+        "gretel_en_500_span_f1": 0.9021,
+        "piimb_multilingual_500_span_f1": 0.8906,
+        "piimb_multilingual_500_char_f2": 0.9429,
+        "piimb_ood_500_span_f1": 0.4983,
+        "pii_trace_500_char_f1": 0.8578,
+        "code_neg_100_fp": "0/100",
+        "tab_echr_127_direct_entity_recall": 0.5771,
+        "tab_echr_127_quasi_entity_recall_nodt": 0.4606
+      },
+      "blind_enterprise_security": {
+        "suite_f_100_doc_content_breach_raw": 0.40,
+        "suite_f_100_doc_content_breach_calibrated_sanitized": 0.373,
+        "suite_f_hard_neg_fp": "1/25",
+        "suite_f_untyped_span_f1": 0.9722,
+        "suite_f_adversarial_homoglyph_char_recall_sanitized": 0.95,
+        "suite_f_adversarial_wb_hotflip_breach_sanitized": 0.3067,
+        "creddetx_2425_lenient_breach": 0.129,
+        "creddetx_2425_overlap_f1": 0.620
+      },
+      "development_suites_a_to_e": {
+        "valid_760_span_f1": 0.9620,
+        "suites_a_to_e_strict_em": "139/180",
+        "suite_d_span_f1": 0.9570,
+        "suite_e_span_f1": 0.9541,
+        "suites_a_to_e_neg_fp": "0/29"
+      }
+    },
+    "Polaris-Mist-Pro": {
+      "tier": "Enterprise Flagship (Commercial Cloud & On-Premise API)",
+      "architecture": "8B Selective-Bi (layers 0-17 causal, layers 18-35 bidirectional, R_iso + LoRA-r32 + 49-tag CRF)",
+      "inference_vram_bf16_gib": 14.7,
+      "latency_ms_bs1": 75.0,
+      "latency_ms_bs8": 52.0,
+      "calibration_default": {
+        "beta_nc": 0.0,
+        "beta_cl": 0.4
+      },
+      "public_benchmarks_1500": {
+        "nemotron_pii_500_span_f1": 0.9333,
+        "gretel_en_500_span_f1": 0.9044,
+        "piimb_multilingual_500_span_f1": 0.9112,
+        "piimb_multilingual_500_char_f2": 0.9576,
+        "piimb_ood_500_span_f1": 0.4791,
+        "pii_trace_500_char_f1": 0.8803,
+        "code_neg_100_fp": "3/100",
+        "tab_echr_127_direct_entity_recall": 0.662,
+        "tab_echr_127_quasi_entity_recall_nodt": 0.351
+      },
+      "blind_enterprise_security": {
+        "suite_f_100_doc_content_breach_calibrated_sanitized": 0.200,
+        "suite_f_hard_neg_fp": "2/25",
+        "suite_f_adversarial_homoglyph_char_recall_sanitized": 0.97,
+        "suite_f_adversarial_wb_hotflip_breach_sanitized": 0.20,
+        "creddetx_2425_lenient_breach": 0.142,
+        "creddetx_2425_overlap_f1": 0.655,
+        "reversible_gateway_50_task_llm_utility": 1.00,
+        "reversible_gateway_cross_sink_leaks": 0
+      },
+      "development_suites_a_to_e": {
+        "valid_760_span_f1": 0.9779,
+        "suites_a_to_e_strict_em": "164/180",
+        "suite_d_span_f1": 0.9976,
+        "suite_e_span_f1": 0.9809,
+        "suite_e_trade_secret_f1": 0.978,
+        "suites_a_to_e_neg_fp": "1/29"
+      }
+    }
+  },
+  "baselines_summary": {
+    "Microsoft-Presidio-lg": {
+      "nemotron_500_f1": 0.6060,
+      "gretel_500_f1": 0.5077,
+      "piimb_500_f1": 0.4204,
+      "code_neg_100_fp": "54/100",
+      "tab_127_direct_er": 0.431,
+      "suite_f_content_breach": 1.000,
+      "creddetx_lenient_breach": 0.918
+    },
+    "GLiNER-multi-PII-v1": {
+      "nemotron_500_f1": 0.7333,
+      "gretel_500_f1": 0.7598,
+      "piimb_500_f1": 0.7746,
+      "code_neg_100_fp": "26/100",
+      "tab_127_direct_er": 0.470,
+      "suite_f_content_breach": 0.960,
+      "creddetx_lenient_breach": 0.623
+    },
+    "OpenAI-Privacy-Filter-D12-FT": {
+      "nemotron_500_f1": 0.8961,
+      "gretel_500_f1": 0.8756,
+      "piimb_500_f1": 0.8186,
+      "code_neg_100_fp": "7/100",
+      "tab_127_direct_er": 0.496,
+      "suite_f_content_breach": 0.800,
+      "creddetx_lenient_breach": 0.257
+    },
+    "DeBERTa-v3-Large-SameData-FT": {
+      "nemotron_500_f1": 0.9294,
+      "gretel_500_f1": 0.8788,
+      "piimb_500_f1": 0.9034,
+      "code_neg_100_fp": "4/100",
+      "tab_127_direct_er": 0.462,
+      "suite_f_content_breach": 0.467,
+      "creddetx_lenient_breach": 0.191
+    }
+  }
+}
