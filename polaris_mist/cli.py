@@ -85,6 +85,9 @@ WRAP_GUARD_NOTE = (
 )
 
 
+_NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def _shield_url(host: str = "127.0.0.1", port: int = 8787) -> str:
     return f"http://{host}:{port}"
 
@@ -92,7 +95,7 @@ def _shield_url(host: str = "127.0.0.1", port: int = 8787) -> str:
 def _get_health(host: str = "127.0.0.1", port: int = 8787, timeout: float = 1.0) -> dict[str, Any] | None:
     check_host = "127.0.0.1" if host in ("0.0.0.0", "::") else host
     try:
-        with urllib.request.urlopen(f"{_shield_url(check_host, port)}/health", timeout=timeout) as resp:
+        with _NO_PROXY_OPENER.open(f"{_shield_url(check_host, port)}/health", timeout=timeout) as resp:
             if resp.status == 200:
                 return json.loads(resp.read().decode("utf-8"))
     except Exception:
@@ -109,7 +112,7 @@ def _post_shield_json(host: str, port: int, path: str, payload: dict[str, Any], 
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with _NO_PROXY_OPENER.open(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -1082,6 +1085,11 @@ def cmd_session(args: argparse.Namespace) -> int:
             return 2
         enabled = action == "on"
         set_conversation_enabled(conv_id, enabled)
+        if enabled:
+            try:
+                _post_shield_json(args.host, args.port, "/local/warmup", {}, timeout=2.0)
+            except Exception:
+                pass
         status_word = "ENABLED" if enabled else "DISABLED"
         print(f"🛡  Polaris-Mist protection {status_word} for Antigravity conversation: {conv_id}")
         return 0
@@ -1092,6 +1100,11 @@ def cmd_session(args: argparse.Namespace) -> int:
             print("Usage: polaris-mist session mode <opt-in|all>", file=sys.stderr)
             return 2
         set_default_mode(target_mode)
+        if target_mode == "all":
+            try:
+                _post_shield_json(args.host, args.port, "/local/warmup", {}, timeout=2.0)
+            except Exception:
+                pass
         desc = (
             "0ms passthrough by default; type #mist-on in any chat to enable"
             if target_mode == "opt-in"
@@ -1145,7 +1158,7 @@ def cmd_status(args: argparse.Namespace) -> int:
 def cmd_audit(args: argparse.Namespace) -> int:
     url = _shield_url(args.host, args.port)
     try:
-        with urllib.request.urlopen(f"{url}/local/audit", timeout=5.0) as resp:
+        with _NO_PROXY_OPENER.open(f"{url}/local/audit", timeout=5.0) as resp:
             data = json.loads(resp.read().decode("utf-8"))
             if args.limit and isinstance(data.get("audit"), list):
                 data["audit"] = data["audit"][-args.limit :]

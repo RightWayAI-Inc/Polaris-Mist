@@ -78,15 +78,16 @@ polaris-mist disable antigravity
 polaris-mist enable --daemon-only
 ```
 
-#### 3. Google Antigravity (Desktop App & IDE): Per-Conversation `#mist-on` / `#mist-off`
+#### 3. Google Antigravity (Desktop App & IDE): Side-Pane Composer & Per-Conversation `#mist-on` / `#mist-off`
 
 Because Google Antigravity uses Google's proprietary OAuth transport rather than `OPENAI_BASE_URL`, `polaris-mist enable antigravity` automatically generates and installs a **self-contained native Antigravity plugin** (`~/.gemini/config/plugins/polaris-mist/`) — **requiring zero Marketplace publishing**:
 
+- **Side-Pane Auto-Redacting Composer (MCP App)**: Open **Polaris-Mist 脱敏输入** from Antigravity's right-hand Side Pane `+` menu (or ask the agent to open the Polaris-Mist privacy box). Its bottom-docked chat composer lets you paste prompts containing API keys, PII, contracts, or proprietary code and press `Enter` (`Cmd/Ctrl+Enter` also supported) to pseudonymize sensitive spans into `[KIND_12hex]` locally and dispatch directly into the active conversation — plus a **Local Restore** tab to rehydrate `[KIND_12hex]` placeholders in AI replies back to exact plaintext offline.
 - **Zero overhead by default (`opt-in`)**: Every conversation in Antigravity's sidebar defaults to direct passthrough (`0 ms` HTTP overhead).
 - **Turn ON for a single conversation**: Type **`#mist-on`** (alone or at the start of your prompt) inside any Antigravity chat window, or run `/polaris-mist`.
   - **`read_file` Auto-Redaction**: Sensitive spans in local files are pseudonymized into deterministic `[KIND_12hex]` tokens locally before reaching the cloud model; clean source code files (`0/100` `Code-Neg` false alarms) pass untouched.
   - **`write_file` / `edit_file` Auto-Restoration**: Any `[KIND_12hex]` tokens written by the agent are restored byte-for-byte back to original plaintext on disk before saving.
-  - **Chat Prompt Secret Gate**: If raw PII, API keys, or confidential clauses are pasted directly into the chat input, `PreInvocation` blocks the outbound call before leaving your machine and outputs a ready-to-send pseudonymized prompt.
+  - **Chat Prompt Secret Gate**: If raw PII, API keys, or confidential clauses are pasted directly into the main chat input, `PreInvocation` blocks the outbound call before leaving your machine and outputs a ready-to-send pseudonymized prompt.
 - **Turn OFF anytime**: Type **`#mist-off`** in that chat (or manage from terminal via `polaris-mist session list` / `on <id>` / `off <id>` / `mode <opt-in|all>`).
 
 #### 4. On-Demand Single-Session Routing (Zero Config File Changes)

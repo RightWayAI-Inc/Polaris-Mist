@@ -31,6 +31,7 @@ import re
 import shutil
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -121,6 +122,7 @@ def _default_session_state() -> dict[str, Any]:
         "active_conversations": {},
         "muted_conversations": [],
         "staged_map": {},
+        "staged_meta": {},
     }
 
 
@@ -178,6 +180,9 @@ def set_conversation_enabled(conv_id: str, enabled: bool) -> dict[str, Any]:
             shutil.rmtree(conv_stage, ignore_errors=True)
         staged_map = dict(state.get("staged_map") or {})
         state["staged_map"] = {k: v for k, v in staged_map.items() if not k.startswith(str(conv_stage))}
+        staged_meta = dict(state.get("staged_meta") or {})
+        prefix = f"{conv_id}::"
+        state["staged_meta"] = {k: v for k, v in staged_meta.items() if not k.startswith(prefix)}
     state["active_conversations"] = active
     state["muted_conversations"] = sorted(muted)
     save_session_state(state)
@@ -201,6 +206,7 @@ def install_antigravity_plugin(shield_url: str = "http://127.0.0.1:8787") -> Pat
 
     (PLUGIN_DIR / "assets").mkdir(parents=True, exist_ok=True)
     (PLUGIN_DIR / "hooks").mkdir(parents=True, exist_ok=True)
+    (PLUGIN_DIR / "mcp").mkdir(parents=True, exist_ok=True)
     (PLUGIN_DIR / "skills" / "polaris-mist").mkdir(parents=True, exist_ok=True)
 
     bundled_png = Path(__file__).with_name("rightway_logo.png")
@@ -209,16 +215,16 @@ def install_antigravity_plugin(shield_url: str = "http://127.0.0.1:8787") -> Pat
     plugin_manifest = {
         "name": "polaris-mist",
         "displayName": "Polaris-Mist Privacy Shield",
-        "version": "2.4.0",
-        "description": "Per-conversation local DLP & reversible semantic redaction for Antigravity. Zero overhead on normal chats; type #mist-on in any chat to protect file reads, file writes, and prompts locally.",
+        "version": "2.4.1",
+        "description": "Per-conversation local DLP, Side-Pane auto-redacting prompt composer (MCP App), and reversible file redaction for Antigravity.",
         "logo": "assets/logo.png" if use_png else "assets/logo.svg",
         "author": {"name": "RightWay AI", "url": "https://rightway.ai"},
         "homepage": "https://huggingface.co/RightWayAI/Polaris-Mist",
         "repository": "https://github.com/RightWayAI-Inc/Polaris-Mist",
         "suggestedPrompts": [
+            "Open the Polaris-Mist side-pane privacy input box",
             "#mist-on Enable Polaris-Mist local privacy protection for this conversation",
             "/polaris-mist Check current conversation DLP status or restore placeholders",
-            "#mist-off Turn off Polaris-Mist protection for this conversation",
         ],
     }
     (PLUGIN_DIR / "plugin.json").write_text(
@@ -245,7 +251,7 @@ def install_antigravity_plugin(shield_url: str = "http://127.0.0.1:8787") -> Pat
                 {
                     "type": "command",
                     "command": hook_cmd,
-                    "timeout": 15,
+                    "timeout": 65,
                 }
             ],
             "PreToolUse": [
@@ -255,7 +261,7 @@ def install_antigravity_plugin(shield_url: str = "http://127.0.0.1:8787") -> Pat
                         {
                             "type": "command",
                             "command": hook_cmd,
-                            "timeout": 20,
+                            "timeout": 90,
                         }
                     ],
                 }
@@ -265,6 +271,36 @@ def install_antigravity_plugin(shield_url: str = "http://127.0.0.1:8787") -> Pat
     (PLUGIN_DIR / "hooks.json").write_text(
         json.dumps(hooks_json, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
+
+    # Bundle the native MCP App Side-Pane ("Polaris-Mist 脱敏输入") server & single-file HTML UI.
+    bundled_mcp_py = Path(__file__).with_name("antigravity_mcp.py")
+    bundled_app_html = Path(__file__).with_name("antigravity_app.html")
+    if bundled_mcp_py.is_file() and bundled_app_html.is_file():
+        dst_mcp_py = PLUGIN_DIR / "mcp" / "antigravity_mcp.py"
+        dst_app_html = PLUGIN_DIR / "mcp" / "antigravity_app.html"
+        shutil.copy2(bundled_mcp_py, dst_mcp_py)
+        shutil.copy2(bundled_app_html, dst_app_html)
+        dst_mcp_py.chmod(0o755)
+        mcp_config = {
+            "mcpServers": {
+                "shield": {
+                    "command": py_bin,
+                    "args": ["${PLUGIN_ROOT}/mcp/antigravity_mcp.py"],
+                    "env": {
+                        "POLARIS_MIST_SHIELD_URL": shield_url,
+                        "NO_PROXY": "127.0.0.1,localhost",
+                    },
+                    "tools": {
+                        "open_privacy_box": {
+                            "eager": True,
+                        }
+                    },
+                }
+            }
+        }
+        (PLUGIN_DIR / "mcp_config.json").write_text(
+            json.dumps(mcp_config, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
 
     pm_cli = shutil.which("polaris-mist") or str(Path.home() / ".local" / "bin" / "polaris-mist")
     skill_md = f"""---
@@ -282,6 +318,8 @@ The current conversation's ID is available in shell commands as `$ANTIGRAVITY_CO
 
 Run via `run_command`:
 
+- **Open the Side-Pane Auto-Redacting Composer**:
+  Call the `open_privacy_box` MCP tool (or open **Polaris-Mist 脱敏输入** from the right-hand Side Pane `+` menu). Users paste sensitive prompts there and press `Cmd/Ctrl+Enter` to automatically replace secrets with `[KIND_12hex]` and send directly into the active conversation.
 - **Enable protection for this conversation**:
   `"{pm_cli}" session on "$ANTIGRAVITY_CONVERSATION_ID"`
 - **Disable protection for this conversation**:
@@ -297,10 +335,11 @@ Users can also toggle protection inline without running any tool simply by inclu
 
     plugin_readme = """# Polaris-Mist Privacy Shield for Antigravity
 
-Per-conversation local semantic DLP powered by **Polaris-Mist** (`http://127.0.0.1:8787`).
+Per-conversation local semantic DLP & Side-Pane auto-redacting composer powered by **Polaris-Mist** (`http://127.0.0.1:8787`).
 
 ## How It Works (Opt-In Per Conversation)
 
+- **Side-Pane Auto-Redacting Composer (MCP App)**: Open **Polaris-Mist 脱敏输入** from the right-hand Side Pane `+` menu (or ask the agent to open the Polaris-Mist privacy box) to redact sensitive prompts locally from a bottom-docked composer (`Enter` or `Cmd/Ctrl+Enter`) and restore `[KIND_12hex]` replies offline.
 - **Zero overhead on normal chats**: All conversations default to direct mode (`0 ms` overhead).
 - **Turn ON for a single conversation**: Send `#mist-on` (alone or at the start of any message) in the chat you want to protect, or invoke `/polaris-mist`.
 - **Turn OFF anytime**: Send `#mist-off` in that chat.
@@ -337,7 +376,34 @@ def _extract_user_text(raw: str) -> str:
     return m.group(1).strip() if m else raw.strip()
 
 
-def _shield_call(shield_url: str, path: str, payload: dict[str, Any], timeout: float = 12.0) -> dict[str, Any] | None:
+_NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _is_shield_online(shield_url: str, timeout: float = 1.5) -> bool:
+    try:
+        with _NO_PROXY_OPENER.open(f"{shield_url.rstrip('/')}/health", timeout=timeout) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
+def _trigger_warmup(shield_url: str) -> None:
+    try:
+        req = urllib.request.Request(
+            f"{shield_url.rstrip('/')}/local/warmup",
+            data=b"{}",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with _NO_PROXY_OPENER.open(req, timeout=1.5):
+            pass
+    except Exception:
+        pass
+
+
+def _shield_request(
+    shield_url: str, path: str, payload: dict[str, Any], timeout: float = 55.0
+) -> tuple[dict[str, Any] | None, str]:
     try:
         req = urllib.request.Request(
             f"{shield_url.rstrip('/')}{path}",
@@ -345,12 +411,25 @@ def _shield_call(shield_url: str, path: str, payload: dict[str, Any], timeout: f
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _NO_PROXY_OPENER.open(req, timeout=timeout) as resp:
             if resp.status == 200:
-                return json.loads(resp.read().decode("utf-8"))
-    except Exception:
-        return None
-    return None
+                return json.loads(resp.read().decode("utf-8")), "ok"
+            return None, f"http_{resp.status}"
+    except TimeoutError:
+        return None, "timeout"
+    except urllib.error.URLError as exc:
+        if isinstance(getattr(exc, "reason", None), TimeoutError) or "timed out" in str(exc).lower():
+            return None, "timeout"
+        return (None, "timeout") if _is_shield_online(shield_url) else (None, "offline")
+    except Exception as exc:
+        if "timed out" in str(exc).lower():
+            return None, "timeout"
+        return (None, "timeout") if _is_shield_online(shield_url) else (None, "offline")
+
+
+def _shield_call(shield_url: str, path: str, payload: dict[str, Any], timeout: float = 55.0) -> dict[str, Any] | None:
+    res, _ = _shield_request(shield_url, path, payload, timeout=timeout)
+    return res
 
 
 def _session_key(conv_id: str) -> str:
@@ -391,12 +470,20 @@ def _handle_pre_invocation(event: dict[str, Any], state: dict[str, Any]) -> dict
     if inv_num == 0 and ("#mist-on" in lower or "@mist-on" in lower):
         state = set_conversation_enabled(conv_id, True)
         just_enabled = True
+    elif inv_num == 0 and not is_conversation_protected(state, conv_id) and PLACEHOLDER_RE.search(user_text):
+        # Automatically activate file read/write protection & guard note when a user sends
+        # a `[KIND_12hex]` pseudonymized prompt from the Polaris-Mist Side-Pane MCP App.
+        state = set_conversation_enabled(conv_id, True)
 
     if not is_conversation_protected(state, conv_id):
         return {}
 
+    shield_url = str(state.get("shield_url") or "http://127.0.0.1:8787")
+
     # Strip control tags before checking whether the user also included a real prompt
     cleaned_prompt = re.sub(r"(?i)[#@]mist-(?:on|off|allow-once)\b", "", user_text).strip()
+    if just_enabled and not cleaned_prompt:
+        _trigger_warmup(shield_url)
     allow_once = "#mist-allow-once" in lower or "@mist-allow-once" in lower
     pre_redacted = os.environ.get("POLARIS_MIST_PRE_REDACTED") == "1"
 
@@ -420,32 +507,39 @@ def _handle_pre_invocation(event: dict[str, Any], state: dict[str, Any]) -> dict
 
     # Only scan user prompt on initial model call of a turn (`invocationNum == 0`) when non-empty
     if inv_num == 0 and cleaned_prompt and not allow_once and not pre_redacted:
-        shield_url = str(state.get("shield_url") or "http://127.0.0.1:8787")
-        red = _shield_call(
+        red, err = _shield_request(
             shield_url,
             "/local/redact",
             {"text": cleaned_prompt, "session_id": _session_key(conv_id), "protocol": "antigravity_prompt"},
+            timeout=55.0,
         )
         if red is None:
+            user_err = (
+                f"🛡 Polaris-Mist local redaction timed out after 55s at {shield_url} (fail-closed to protect this #mist-on chat).\n"
+                "Retry in a few seconds once model weights finish paging into RAM, or send `#mist-off` to switch back to direct mode."
+                if err == "timeout"
+                else (
+                    f"🛡 Polaris-Mist local daemon is offline at {shield_url} (fail-closed to protect this #mist-on chat).\n"
+                    "Start it with `polaris-mist enable antigravity` in terminal, or send `#mist-off` to switch back to direct mode."
+                )
+            )
             return {
-                "injectSteps": [
-                    {
-                        "errorMessage": {
-                            "userMessage": (
-                                f"🛡 Polaris-Mist local daemon is offline at {shield_url} (fail-closed to protect this #mist-on chat).\n"
-                                "Start it with `polaris-mist enable antigravity` in terminal, or send `#mist-off` to switch back to direct mode."
-                            )
-                        }
-                    }
-                ],
+                "injectSteps": [{"errorMessage": {"userMessage": user_err}}],
                 "terminationBehavior": "terminate",
             }
-        if red.get("mentions"):
-            kinds = ", ".join(sorted({m.get("kind", "secret") for m in red["mentions"]}))
+        # Allow ordinary public company/product/venue names (`organization`) in native chat
+        # so normal technical conversation never hits false-alarm interruptions; block real
+        # secrets, credentials, contracts, trade secrets, and PII, and point to the Side Pane.
+        blocking_mentions = [
+            m for m in (red.get("mentions") or []) if m.get("kind") != "organization"
+        ]
+        if blocking_mentions:
+            kinds = ", ".join(sorted({m.get("kind", "secret") for m in blocking_mentions}))
             safe_prompt = red.get("redacted_text", "")
             msg = (
-                f"🛡 Polaris-Mist blocked {len(red['mentions'])} sensitive span(s) ({kinds}) before leaving your Mac.\n\n"
-                f"Copy & send this pseudonymized version instead (or add `#mist-allow-once` to bypass once):\n\n"
+                f"🛡 Polaris-Mist intercepted {len(blocking_mentions)} sensitive span(s) ({kinds}) in the native input box.\n"
+                f"💡 Tip: Paste directly into the right-hand「Polaris-Mist 脱敏输入」Side Pane (`Cmd+Enter`) for 1-step automatic replacement & send, "
+                f"or copy & send this pseudonymized version (add `#mist-allow-once` to bypass once):\n\n"
                 f"{safe_prompt}"
             )
             return {
@@ -462,7 +556,12 @@ def _should_skip_file(path: Path) -> bool:
     if path.suffix.lower() in BINARY_OR_SKIP_SUFFIXES:
         return True
     s = str(path)
-    if "/.gemini/antigravity/builtin/" in s or "/.polaris-mist/antigravity_staged/" in s:
+    if (
+        "/.gemini/antigravity/builtin/" in s
+        or "/.polaris-mist/antigravity_staged/" in s
+        or "/.gemini/config/plugins/polaris-mist/" in s
+        or "/.system_generated/" in s
+    ):
         return True
     try:
         if path.stat().st_size > MAX_REDACT_FILE_BYTES:
@@ -491,40 +590,80 @@ def _handle_pre_tool_use(event: dict[str, Any], state: dict[str, Any]) -> dict[s
         if _should_skip_file(p):
             return {"decision": "allow"}
         try:
+            st_info = p.stat()
+            resolved_str = str(p.resolve())
+        except OSError:
+            return {"decision": "allow"}
+
+        meta_key = f"{conv_id}::{resolved_str}"
+        staged_meta = dict(state.get("staged_meta") or {})
+        cached_entry = staged_meta.get(meta_key)
+        if (
+            isinstance(cached_entry, dict)
+            and cached_entry.get("mtime_ns") == st_info.st_mtime_ns
+            and cached_entry.get("size") == st_info.st_size
+        ):
+            if cached_entry.get("clean"):
+                return {"decision": "allow"}
+            cached_staged = cached_entry.get("staged")
+            if isinstance(cached_staged, str) and Path(cached_staged).is_file():
+                return {"decision": "allow", "overwrite": {"Path": cached_staged}}
+
+        try:
             text = p.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             return {"decision": "allow"}
         if not text.strip():
             return {"decision": "allow"}
 
-        red = _shield_call(
+        red, err = _shield_request(
             shield_url,
             "/local/redact",
             {"text": text, "session_id": sid, "protocol": "antigravity_read_file"},
-            timeout=18.0,
+            timeout=75.0,
         )
         if red is None:
-            return {
-                "decision": "deny",
-                "reason": (
+            reason_msg = (
+                f"Polaris-Mist local redaction timed out after 75s on {p.name} (fail-closed to prevent plaintext file read in a #mist-on chat). "
+                "Retry in a moment or send `#mist-off`."
+                if err == "timeout"
+                else (
                     f"Polaris-Mist local daemon is offline at {shield_url} (fail-closed to prevent plaintext file read in a #mist-on chat). "
                     "Start it with `polaris-mist enable antigravity` or send `#mist-off`."
-                ),
+                )
+            )
+            return {
+                "decision": "deny",
+                "reason": reason_msg,
             }
         # Clean code/text files with 0 sensitive spans pass untouched with zero Path rewrite notice!
         if not red.get("mentions"):
+            staged_meta[meta_key] = {
+                "mtime_ns": st_info.st_mtime_ns,
+                "size": st_info.st_size,
+                "clean": True,
+            }
+            state["staged_meta"] = staged_meta
+            save_session_state(state)
             return {"decision": "allow"}
 
         conv_stage = STAGED_DIR / conv_id
         conv_stage.mkdir(mode=0o700, parents=True, exist_ok=True)
-        digest = hashlib.sha256(str(p.resolve()).encode("utf-8")).hexdigest()[:12]
+        digest = hashlib.sha256(resolved_str.encode("utf-8")).hexdigest()[:12]
         staged_file = conv_stage / f"{digest}_{p.name}"
         staged_file.write_text(red["redacted_text"], encoding="utf-8")
         staged_file.chmod(0o600)
 
         staged_map = dict(state.get("staged_map") or {})
-        staged_map[str(staged_file)] = str(p.resolve())
+        staged_map[str(staged_file)] = resolved_str
         state["staged_map"] = staged_map
+        staged_meta[meta_key] = {
+            "mtime_ns": st_info.st_mtime_ns,
+            "size": st_info.st_size,
+            "clean": False,
+            "staged": str(staged_file),
+        }
+        state["staged_meta"] = staged_meta
         save_session_state(state)
         return {"decision": "allow", "overwrite": {"Path": str(staged_file)}}
 

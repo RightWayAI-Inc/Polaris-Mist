@@ -224,30 +224,46 @@ class LinearChainCRF(nn.Module):
         beta_nc: float = 0.0,
         beta_cl: float = 0.0,
     ) -> list[list[int]]:
-        emissions = apply_2d_viterbi_calibration(emissions.float(), beta_nc=beta_nc, beta_cl=beta_cl)
+        # Run sequential [B, 49, 49] dynamic programming & backtracking on CPU to avoid
+        # tens of thousands of tiny Metal/MPS kernel launches and per-token GPU->CPU syncs.
+        emissions_cpu = apply_2d_viterbi_calibration(
+            emissions.float(), beta_nc=beta_nc, beta_cl=beta_cl
+        ).cpu()
+        mask_cpu = mask.cpu()
         trans, start_t, end_t = self._masked_params(inference=True)
-        B, L, _ = emissions.shape
+        trans_cpu = trans.cpu()
+        start_cpu = start_t.cpu()
+        end_cpu = end_t.cpu()
+        B, L, _ = emissions_cpu.shape
 
-        score = start_t.unsqueeze(0) + emissions[:, 0]
-        backpointers = []
-        for t in range(1, L):
-            scores = score.unsqueeze(2) + trans.unsqueeze(0)
-            best_score, best_prev = scores.max(dim=1)
-            next_score = best_score + emissions[:, t]
-            m = mask[:, t].unsqueeze(1)
-            score = torch.where(m, next_score, score)
-            backpointers.append(best_prev)
+        score = start_cpu.unsqueeze(0) + emissions_cpu[:, 0]
+        backpointers: list[torch.Tensor] = []
+        trans_u = trans_cpu.unsqueeze(0)
+        if B == 1 and bool(mask_cpu[0, -1]):
+            for t in range(1, L):
+                best_score, best_prev = (score.unsqueeze(2) + trans_u).max(dim=1)
+                score = best_score + emissions_cpu[:, t]
+                backpointers.append(best_prev)
+        else:
+            for t in range(1, L):
+                best_score, best_prev = (score.unsqueeze(2) + trans_u).max(dim=1)
+                next_score = best_score + emissions_cpu[:, t]
+                score = torch.where(mask_cpu[:, t].unsqueeze(1), next_score, score)
+                backpointers.append(best_prev)
 
-        score = score + end_t.unsqueeze(0)
-        lengths = mask.long().sum(dim=1).tolist()
+        score = score + end_cpu.unsqueeze(0)
+        lengths = mask_cpu.long().sum(dim=1).tolist()
         best_last = score.argmax(dim=1).tolist()
+        bp_table = torch.stack(backpointers, dim=0).tolist() if backpointers else []
 
         decoded: list[list[int]] = []
         for b in range(B):
             seq_len = lengths[b]
-            path = [best_last[b]]
+            cur = best_last[b]
+            path = [cur]
             for t in range(seq_len - 2, -1, -1):
-                path.append(int(backpointers[t][b, path[-1]].item()))
+                cur = bp_table[t][b][cur]
+                path.append(cur)
             path.reverse()
             decoded.append(path)
         return decoded

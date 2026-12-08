@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from polaris_mist.pipeline import PolarisMistPipeline
     from polaris_mist.sanitizer import UTS39IntervalSanitizer
 
-__version__ = "2.4.0"
+__version__ = "2.4.1"
 
 __all__ = [
     "CLAUSE_KINDS",

@@ -172,10 +172,65 @@ class MistShieldEngine:
         self._cache_lock = threading.Lock()
         self._sessions: OrderedDict[str, PolarisReversibleGateway] = OrderedDict()
         self._text_cache: OrderedDict[tuple[str, str], tuple[str, list[dict[str, Any]]]] = OrderedDict()
+        self._sanitized_digests: OrderedDict[str, bool] = OrderedDict()
         self._max_sessions = 256
         self._max_text_cache = 4096
         self.audit_log: deque[dict[str, Any]] = deque(maxlen=200)
         self.total_spans_redacted = 0
+        now = time.time()
+        self.last_active_ts = now
+        self._last_gpu_touch_ts = now
+        self._keepalive_thread = threading.Thread(
+            target=self._keepalive_loop, name="polaris-mist-keepalive", daemon=True
+        )
+        self._keepalive_thread.start()
+
+    @staticmethod
+    def _has_active_agy_conversations() -> bool:
+        sessions_file = Path.home() / ".polaris-mist" / "antigravity_sessions.json"
+        if not sessions_file.is_file():
+            return False
+        try:
+            data = json.loads(sessions_file.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                return False
+            if data.get("mode") == "all":
+                return True
+            return bool(data.get("active_conversations"))
+        except Exception:
+            return False
+
+    def warmup_once(self, non_blocking: bool = True) -> bool:
+        """Touch model weights to keep pages resident in unified RAM/VRAM (preventing macOS SSD swap delays)."""
+        acquired = self._gpu_lock.acquire(blocking=not non_blocking)
+        if not acquired:
+            return False
+        try:
+            _ = self.pipe.detect("Warmup Alice.", sanitize_unicode=False)
+            if self.device == "mps":
+                torch.mps.synchronize()
+            self._last_gpu_touch_ts = time.time()
+            return True
+        except Exception:
+            return False
+        finally:
+            self._gpu_lock.release()
+
+    def warmup_async(self) -> None:
+        self.last_active_ts = time.time()
+        threading.Thread(
+            target=self.warmup_once, kwargs={"non_blocking": False}, daemon=True
+        ).start()
+
+    def _keepalive_loop(self) -> None:
+        while True:
+            time.sleep(60.0)
+            now = time.time()
+            recently_used = (now - self.last_active_ts) < 1800.0
+            if not (recently_used or self._has_active_agy_conversations()):
+                continue
+            if (now - self._last_gpu_touch_ts) >= 55.0:
+                self.warmup_once(non_blocking=True)
 
     def get_gateway(self, session_id: str) -> PolarisReversibleGateway:
         with self._cache_lock:
@@ -201,9 +256,13 @@ class MistShieldEngine:
         if not text or not text.strip() or text.strip() == GUARD_NOTE.strip():
             return text, [], True
 
+        self.last_active_ts = time.time()
         digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
         key = (session_id, digest)
         with self._cache_lock:
+            if digest in self._sanitized_digests:
+                self._sanitized_digests.move_to_end(digest)
+                return text, [], True
             cached = self._text_cache.get(key)
             if cached is not None:
                 self._text_cache.move_to_end(key)
@@ -211,16 +270,24 @@ class MistShieldEngine:
 
         gw = self.get_gateway(session_id)
         auth_tokens: list[tuple[int, int, str]] = []
-        if gw._vault_log and "[" in text:
-            for m_tok in PolarisReversibleGateway._TOK_RE.finditer(text):
-                if m_tok.group(1) == "":
-                    cand_phi = f"[{m_tok.group(2)}]"
-                    if cand_phi in gw._vault_log:
-                        auth_tokens.append((m_tok.start(), m_tok.end(), cand_phi))
+        if "[" in text:
+            with self._cache_lock:
+                extra_gws = (
+                    [g for sid2, g in self._sessions.items() if sid2 != session_id and sid2.startswith("agy_")]
+                    if session_id.startswith("agy_")
+                    else []
+                )
+            if gw._vault_log or extra_gws:
+                for m_tok in PolarisReversibleGateway._TOK_RE.finditer(text):
+                    if m_tok.group(1) == "":
+                        cand_phi = f"[{m_tok.group(2)}]"
+                        if cand_phi in gw._vault_log or any(cand_phi in eg._vault_log for eg in extra_gws):
+                            auth_tokens.append((m_tok.start(), m_tok.end(), cand_phi))
 
         with self._gpu_lock:
             if self.device == "mps":
                 torch.mps.synchronize()
+            self._last_gpu_touch_ts = time.time()
             if not auth_tokens:
                 env = self.pipe.pseudonymize(text, gateway=gw, doc_id=digest[:12])
                 sanitized = env["pseudonymized_text"]
@@ -269,15 +336,46 @@ class MistShieldEngine:
             self._text_cache[key] = (sanitized, mentions)
             san_digest = hashlib.sha256(sanitized.encode("utf-8")).hexdigest()
             self._text_cache[(session_id, san_digest)] = (sanitized, [])
+            self._sanitized_digests[san_digest] = True
             while len(self._text_cache) > self._max_text_cache:
                 self._text_cache.popitem(last=False)
+            while len(self._sanitized_digests) > self._max_text_cache:
+                self._sanitized_digests.popitem(last=False)
             self.total_spans_redacted += len(mentions)
         return sanitized, mentions, False
 
     def rehydrate_text(self, text: str, session_id: str = "default", sink: str = "INTERNAL_AUTHORIZED") -> str:
         if not text or ("[" not in text and "\uff3b" not in text):
             return text
-        return self.get_gateway(session_id).rehydrate(text, sink=sink)
+        primary_gw = self.get_gateway(session_id)
+        if sink != "INTERNAL_AUTHORIZED" or not session_id.startswith("agy_"):
+            return primary_gw.rehydrate(text, sink=sink)
+
+        with self._cache_lock:
+            peer_gws = [
+                g
+                for sid2, g in reversed(self._sessions.items())
+                if sid2 != session_id and sid2.startswith("agy_")
+            ]
+        if not peer_gws:
+            return primary_gw.rehydrate(text, sink=sink)
+
+        norm_y = PolarisReversibleGateway._normalize_inbound_brackets(text)
+
+        def _dispatch_tok(m: re.Match[str]) -> str:
+            tildes, body = m.group(1), m.group(2)
+            tok_str = m.group(0)
+            if len(tildes) >= 1:
+                return primary_gw.rehydrate(tok_str, sink=sink)
+            phi = f"[{body}]"
+            if phi in primary_gw._vault_log:
+                return primary_gw.rehydrate(tok_str, sink=sink)
+            for g in peer_gws:
+                if phi in g._vault_log:
+                    return g.rehydrate(tok_str, sink=sink)
+            return primary_gw.rehydrate(tok_str, sink=sink)
+
+        return PolarisReversibleGateway._TOK_RE.sub(_dispatch_tok, norm_y)
 
     def rehydrate_obj(self, obj: Any, session_id: str = "default", sink: str = "INTERNAL_AUTHORIZED") -> Any:
         if isinstance(obj, str):
@@ -714,6 +812,12 @@ async def route_local_redact(request: Request) -> JSONResponse:
     )
 
 
+async def route_local_warmup(_request: Request) -> JSONResponse:
+    assert ENGINE is not None
+    ENGINE.warmup_async()
+    return JSONResponse({"status": "warming", "device": ENGINE.device})
+
+
 async def route_local_restore(request: Request) -> JSONResponse:
     assert ENGINE is not None
     payload = await request.json()
@@ -766,6 +870,7 @@ app = Starlette(
     routes=[
         Route("/health", route_health, methods=["GET"]),
         Route("/local/audit", route_audit, methods=["GET"]),
+        Route("/local/warmup", route_local_warmup, methods=["POST"]),
         Route("/local/redact", route_local_redact, methods=["POST"]),
         Route("/local/restore", route_local_restore, methods=["POST"]),
         Route("/v1/messages", route_anthropic_messages, methods=["POST"]),

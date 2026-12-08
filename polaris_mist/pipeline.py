@@ -60,6 +60,10 @@ class PolarisMistPipeline:
             if tokenizer.pad_token_id is not None
             else tokenizer.eos_token_id
         )
+        # Document sequences are sliced into <=4K windows in `_encode_stitched_emissions`,
+        # so suppress false HuggingFace >8192 length warnings during full-doc offset tokenization.
+        if getattr(tokenizer, "model_max_length", 0) and tokenizer.model_max_length < 1_000_000:
+            tokenizer.model_max_length = 1_000_000
         self.model.eval()
 
     @classmethod
