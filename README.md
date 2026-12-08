@@ -9,7 +9,7 @@
 [![HF Model](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Model-blue)](https://huggingface.co/RightWayAI/Polaris-Mist)
 [![HF Dataset](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Suite%20F%20Benchmark-teal)](https://huggingface.co/datasets/RightWayAI/Polaris-Mist-Suite-F)
 [![HF Demo](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Live%20Demo-orange)](https://huggingface.co/spaces/RightWayAI/Polaris-Mist-Demo)
-[![Version](https://img.shields.io/badge/SDK-v2.4.0-indigo.svg)](pyproject.toml)
+[![Version](https://img.shields.io/badge/SDK-v2.4.2-indigo.svg)](pyproject.toml)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
 
 **RightWay AI Research** · [Website](https://rightway.ai) · [Live API & Playground](https://getpolaris.us/mist/api/) · [Paper PDF](https://arxiv.org/pdf/2612.00074) · [Suite F Dataset](https://huggingface.co/datasets/RightWayAI/Polaris-Mist-Suite-F) · [HF Space](https://huggingface.co/spaces/RightWayAI/Polaris-Mist-Demo)
@@ -38,7 +38,7 @@
 
 ### Zero-Friction Desktop Agent Shield & Per-Agent CLI Guide
 
-Protect **OpenAI Codex (Desktop App & CLI)**, **Claude Code (CLI & IDE)**, **Google Antigravity (Desktop App, IDE & `agy` CLI)**, **Aider**, **OpenCode**, **Gemini CLI**, and any OpenAI/Anthropic-compatible desktop agent locally — redacting prompts **and** local file/shell tool reads in flight while restoring exact original plaintext locally.
+Protect **OpenAI Codex (Desktop App & CLI)**, **Claude Code (CLI & IDE)**, **Aider**, **OpenCode**, and any OpenAI/Anthropic-compatible desktop agent locally — redacting prompts **and** local file/shell/MCP tool reads in flight at the LLM egress gateway while streaming restored plaintext back to your UI.
 
 #### 1. Install
 
@@ -58,47 +58,30 @@ You have full control over **which** local agents route through Polaris-Mist (`h
 # Inspect all installed local AI agents and their current routing status
 polaris-mist agents
 
-# Enable globally for default agents (Codex + Claude Code + Antigravity per-chat plugin if installed)
+# Enable globally for default agents (Codex + Claude Code)
 polaris-mist enable
-
-# Install/enable ONLY the native Google Antigravity per-conversation plugin (zero Marketplace publishing needed)
-polaris-mist enable --only antigravity
 
 # Enable ONLY for a specific agent (e.g., protect Claude Code, keep Codex direct)
 polaris-mist enable --only claude
 
-# Add protection for one or more specific agents (codex, claude, antigravity, aider)
-polaris-mist enable claude antigravity aider
+# Add protection for one or more specific agents (codex, claude, aider)
+polaris-mist enable claude aider
 
 # Unwire a single agent back to direct connection (keeps daemon & other agents running)
 polaris-mist disable codex
-polaris-mist disable antigravity
 
 # Start ONLY the warm background daemon without modifying any global agent config files
 polaris-mist enable --daemon-only
 ```
 
-#### 3. Google Antigravity (Desktop App & IDE): Side-Pane Composer & Per-Conversation `#mist-on` / `#mist-off`
-
-Because Google Antigravity uses Google's proprietary OAuth transport rather than `OPENAI_BASE_URL`, `polaris-mist enable antigravity` automatically generates and installs a **self-contained native Antigravity plugin** (`~/.gemini/config/plugins/polaris-mist/`) — **requiring zero Marketplace publishing**:
-
-- **Side-Pane Auto-Redacting Composer (MCP App)**: Open **Polaris-Mist 脱敏输入** from Antigravity's right-hand Side Pane `+` menu (or ask the agent to open the Polaris-Mist privacy box). Its bottom-docked chat composer lets you paste prompts containing API keys, PII, contracts, or proprietary code and press `Enter` (`Cmd/Ctrl+Enter` also supported) to pseudonymize sensitive spans into `[KIND_12hex]` locally and dispatch directly into the active conversation — plus a **Local Restore** tab to rehydrate `[KIND_12hex]` placeholders in AI replies back to exact plaintext offline.
-- **Zero overhead by default (`opt-in`)**: Every conversation in Antigravity's sidebar defaults to direct passthrough (`0 ms` HTTP overhead).
-- **Turn ON for a single conversation**: Type **`#mist-on`** (alone or at the start of your prompt) inside any Antigravity chat window, or run `/polaris-mist`.
-  - **`read_file` Auto-Redaction**: Sensitive spans in local files are pseudonymized into deterministic `[KIND_12hex]` tokens locally before reaching the cloud model; clean source code files (`0/100` `Code-Neg` false alarms) pass untouched.
-  - **`write_file` / `edit_file` Auto-Restoration**: Any `[KIND_12hex]` tokens written by the agent are restored byte-for-byte back to original plaintext on disk before saving.
-  - **Chat Prompt Secret Gate**: If raw PII, API keys, or confidential clauses are pasted directly into the main chat input, `PreInvocation` blocks the outbound call before leaving your machine and outputs a ready-to-send pseudonymized prompt.
-- **Turn OFF anytime**: Type **`#mist-off`** in that chat (or manage from terminal via `polaris-mist session list` / `on <id>` / `off <id>` / `mode <opt-in|all>`).
-
-#### 4. On-Demand Single-Session Routing (Zero Config File Changes)
+#### 3. On-Demand Single-Session Routing (Zero Config File Changes)
 
 Keep your global configs untouched and route **only one terminal window or one sensitive task** through the warm local shield:
 
 ```bash
-# Launch a single interactive multi-turn session through the shield
+# Launch a single interactive or headless session through the shield
 polaris-mist run claude
 polaris-mist run codex
-polaris-mist run agy
 polaris-mist run aider
 polaris-mist run opencode
 polaris-mist run python my_agent_script.py
@@ -107,16 +90,16 @@ polaris-mist run python my_agent_script.py
 eval "$(polaris-mist env)"
 ```
 
-#### 5. Headless Single-Shot Prompt Wrapping (`agy -p`, `gemini -p`)
+#### 4. Wrap Closed-Protocol CLIs (`agy`, `gemini`)
 
-For non-interactive scripts and CI pipelines using closed-protocol CLIs (`agy`, `gemini`), `polaris-mist wrap` performs ~45 ms warm prompt pseudonymization and local response restoration via the resident daemon:
+For CLIs that use proprietary gRPC/OAuth transports instead of `OPENAI_BASE_URL` / `ANTHROPIC_BASE_URL`, `polaris-mist wrap` performs ~45 ms warm prompt pseudonymization and local response restoration via the resident daemon:
 
 ```bash
 polaris-mist wrap agy -p "Draft a reply to Sarah Jenkins (s.jenkins@northstar.io) on MSA-2026-8841"
 polaris-mist wrap gemini -p "Summarize clause 4 for IBAN DE89 3704 0044 0532 0130 00"
 ```
 
-#### 6. IDE Extensions & Full CLI Reference
+#### 5. IDE Extensions & Full CLI Reference
 
 Point any OpenAI- or Anthropic-compatible IDE agent (**Cursor**, **Cline**, **Roo Code**, **Continue**) selectively to the local shield:
 - **OpenAI-compatible Base URL**: `http://127.0.0.1:8787/v1`
@@ -124,15 +107,14 @@ Point any OpenAI- or Anthropic-compatible IDE agent (**Cursor**, **Cline**, **Ro
 
 | Command | Description |
 | :--- | :--- |
-| `polaris-mist agents [--json]` | List installed local AI agents (`codex`, `claude`, `antigravity`, `aider`, `opencode`, `gemini`) and routing state |
-| `polaris-mist enable [agents...]` | Start background service (`LaunchAgent` / `systemd`) and wire selected agents (`codex`, `claude`, `antigravity`, `aider`, `all`, `none`) |
-| `polaris-mist enable --only <agent>` | Protect **only** `<agent>` and automatically unwire all other agents back to direct mode |
+| `polaris-mist agents [--json]` | List installed local AI agents (`codex`, `claude`, `aider`, `opencode`, `agy`, `gemini`) and routing state |
+| `polaris-mist enable [agents...]` | Start background service (`LaunchAgent` / `systemd`) and wire selected agents (`codex`, `claude`, `aider`, `all`, `none`) |
+| `polaris-mist enable --only <agent>` | Protect **only** `<agent>` globally and automatically unwire all other agents back to direct mode |
 | `polaris-mist enable --daemon-only` | Start the warm `127.0.0.1:8787` daemon without touching any global config files |
 | `polaris-mist disable [agents...]` | Unwire specific agent(s) while keeping the daemon up, or omit `agents` to restore all configs and stop the daemon |
 | `polaris-mist disable --keep-daemon` | Unwire all global agent configs while keeping the warm background daemon running |
-| `polaris-mist session <list\|on\|off\|mode\|restore>` | Manage per-conversation `#mist-on` / `#mist-off` state and default mode (`opt-in` vs `all`) for Google Antigravity |
-| `polaris-mist run <cmd> [args...]` | Run a single interactive session (`claude`, `codex`, `agy`, `aider`, `opencode`) through the shield without changing global configs |
-| `polaris-mist wrap <cli> -p "..."` | Wrap headless closed-protocol CLIs (`agy -p`, `gemini -p`) with warm prompt redaction & local response rehydration |
+| `polaris-mist run <cmd> [args...]` | Run a single OpenAI/Anthropic-compatible CLI session through the shield without changing global configs |
+| `polaris-mist wrap <cli> -p "..."` | Wrap closed-protocol CLIs (`agy`, `gemini`) with warm prompt redaction & local response rehydration |
 | `polaris-mist env [--shell sh\|fish\|powershell\|json]` | Print `OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL` exports for the current shell |
 | `polaris-mist status` | Show daemon health, device (`MPS`/`CUDA`/`CPU`), and per-agent wiring state |
 | `polaris-mist audit [--limit N]` | Inspect live redaction counts, entity kinds, and latencies (zero plaintext secrets stored) |
