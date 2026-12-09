@@ -9,7 +9,7 @@
 [![HF Model](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Model-blue)](https://huggingface.co/RightWayAI/Polaris-Mist)
 [![HF Dataset](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Suite%20F%20Benchmark-teal)](https://huggingface.co/datasets/RightWayAI/Polaris-Mist-Suite-F)
 [![HF Demo](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Live%20Demo-orange)](https://huggingface.co/spaces/RightWayAI/Polaris-Mist-Demo)
-[![Version](https://img.shields.io/badge/SDK-v2.4.2-indigo.svg)](pyproject.toml)
+[![Version](https://img.shields.io/badge/SDK-v2.4.3-indigo.svg)](pyproject.toml)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
 
 **RightWay AI Research** · [Website](https://rightway.ai) · [Live API & Playground](https://getpolaris.us/mist/api/) · [Paper PDF](https://arxiv.org/pdf/2612.00074) · [Suite F Dataset](https://huggingface.co/datasets/RightWayAI/Polaris-Mist-Suite-F) · [HF Space](https://huggingface.co/spaces/RightWayAI/Polaris-Mist-Demo)
@@ -99,7 +99,22 @@ polaris-mist wrap agy -p "Draft a reply to Sarah Jenkins (s.jenkins@northstar.io
 polaris-mist wrap gemini -p "Summarize clause 4 for IBAN DE89 3704 0044 0532 0130 00"
 ```
 
-#### 5. IDE Extensions & Full CLI Reference
+#### 5. Live Outbound Wire Inspector (`polaris-mist watch`)
+
+Verify in real time **exact post-redaction payloads** leaving your machine to external LLM endpoints (`chatgpt.com`, `api.openai.com`, `api.anthropic.com`) — zero plaintext secrets are ever persisted to disk:
+
+```bash
+# Open the live streaming wire inspector in a dedicated terminal pane
+polaris-mist watch
+
+# Expand full unwrapped lines without smart folding
+polaris-mist watch --full
+
+# Print recent outbound/inbound receipts once and exit (or emit JSONL via --json)
+polaris-mist watch --once --replay 10
+```
+
+#### 6. IDE Extensions & Full CLI Reference
 
 Point any OpenAI- or Anthropic-compatible IDE agent (**Cursor**, **Cline**, **Roo Code**, **Continue**) selectively to the local shield:
 - **OpenAI-compatible Base URL**: `http://127.0.0.1:8787/v1`
@@ -117,6 +132,7 @@ Point any OpenAI- or Anthropic-compatible IDE agent (**Cursor**, **Cline**, **Ro
 | `polaris-mist wrap <cli> -p "..."` | Wrap closed-protocol CLIs (`agy`, `gemini`) with warm prompt redaction & local response rehydration |
 | `polaris-mist env [--shell sh\|fish\|powershell\|json]` | Print `OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL` exports for the current shell |
 | `polaris-mist status` | Show daemon health, device (`MPS`/`CUDA`/`CPU`), and per-agent wiring state |
+| `polaris-mist watch [--full] [--once] [--json]` | Stream real-time outbound post-redaction payloads & inbound restoration receipts in the terminal (zero plaintext stored) |
 | `polaris-mist audit [--limit N]` | Inspect live redaction counts, entity kinds, and latencies (zero plaintext secrets stored) |
 | `polaris-mist serve [--port 8787]` | Run the local shield proxy server in the foreground |
 

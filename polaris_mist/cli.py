@@ -21,6 +21,7 @@ Subcommands:
   polaris-mist env                          Print shell export statements (`eval "$(polaris-mist env)"`).
   polaris-mist status                       Show daemon health, protected desktop agents, and redacted span count.
   polaris-mist audit                        Inspect recent redacted turns (zero plaintext secrets stored).
+  polaris-mist watch                        Live terminal view of exact outbound redacted prompts sent to external APIs.
   polaris-mist serve                        Run the local shield proxy server in the foreground.
   polaris-mist --text "..." --redact        Legacy single-pass CLI (100% backward compatible).
 """
@@ -916,6 +917,410 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0 if h is not None else 1
 
 
+_WIRE_TOK_RE = re.compile(r"\[(~*)([A-Z_]+)_[0-9a-f]{12}\]")
+_HIGH_RISK_KINDS = frozenset({"CREDENTIAL", "TRADE_SECRET", "CONTRACT", "ACCOUNT"})
+_PII_KINDS = frozenset({"NAME", "EMAIL", "PHONE", "ID", "ADDRESS"})
+
+
+def _short_endpoint(raw_url: str) -> str:
+    s = re.sub(r"^https?://", "", str(raw_url or "upstream")).split("?", 1)[0]
+    s = s.replace("chatgpt.com/backend-api/", "chatgpt.com/")
+    return s
+
+
+_WRAP_UNIT_RE = re.compile(r"\[~*[A-Z_]+_[0-9a-f]{12}\]|[A-Za-z0-9_./:@-]+|\s+|.", re.UNICODE)
+
+
+def _disp_width(s: str) -> int:
+    import unicodedata
+
+    return sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1 for ch in s)
+
+
+def _wrap_display_line(line: str, width: int) -> list[str]:
+    if not line:
+        return [""]
+    if _disp_width(line) <= width:
+        return [line]
+
+    chunks: list[str] = []
+    cur: list[str] = []
+    cur_w = 0
+
+    for m in _WRAP_UNIT_RE.finditer(line):
+        tok = m.group(0)
+        tw = _disp_width(tok)
+        if cur and cur_w + tw > width:
+            if tok.isspace():
+                chunks.append("".join(cur))
+                cur = []
+                cur_w = 0
+                continue
+            if tw <= width:
+                chunks.append("".join(cur).rstrip())
+                cur = [tok]
+                cur_w = tw
+                continue
+        if tw > width:
+            import unicodedata
+
+            for ch in tok:
+                cw = 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+                if cur and cur_w + cw > width:
+                    chunks.append("".join(cur))
+                    cur = [ch]
+                    cur_w = cw
+                else:
+                    cur.append(ch)
+                    cur_w += cw
+        else:
+            cur.append(tok)
+            cur_w += tw
+
+    if cur:
+        chunks.append("".join(cur))
+    return chunks or [""]
+
+
+def _render_wire_event(
+    ev: dict[str, Any],
+    full: bool = False,
+    use_color: bool = True,
+    hidden_seqs: set[int] | None = None,
+) -> str | None:
+    C_RESET = "\033[0m" if use_color else ""
+    C_BOLD = "\033[1m" if use_color else ""
+    C_DIM = "\033[2m" if use_color else ""
+    C_RAIL = "\033[38;5;39m" if use_color else ""
+    C_GREEN = "\033[1;38;5;42m" if use_color else ""
+    C_AMBER = "\033[1;38;5;214m" if use_color else ""
+    C_CYAN = "\033[1;38;5;45m" if use_color else ""
+    C_VIOLET = "\033[1;38;5;141m" if use_color else ""
+    C_RED = "\033[1;38;5;196m" if use_color else ""
+
+    term_cols = shutil.get_terminal_size((80, 24)).columns
+    rule_w = max(44, min(98, term_cols - 2))
+    text_w = max(30, rule_w - 10)
+
+    ts_val = float(ev.get("ts") or time.time())
+    ts_str = time.strftime("%H:%M:%S", time.localtime(ts_val))
+    etype = ev.get("type", "outbound")
+
+    if etype == "inbound":
+        req_seq = int(ev.get("req_seq") or 0)
+        if not full and hidden_seqs is not None and req_seq in hidden_seqs:
+            return None
+        seq_lbl = f"#{req_seq:02d}" if req_seq > 0 else "#??"
+        code = int(ev.get("status_code") or 200)
+        rest_n = int(ev.get("restored_count") or 0)
+        code_col = C_GREEN if 200 <= code < 300 else C_AMBER
+        if rest_n > 0:
+            detail = f"Restored {C_GREEN}{rest_n} placeholder{'s' if rest_n != 1 else ''}{C_RESET} in live stream"
+        else:
+            detail = f"{C_DIM}Stream delivered (0 placeholders to restore){C_RESET}"
+        return (
+            f"  {C_RAIL}<--{C_RESET} {C_DIM}{ts_str} ·{C_RESET} "
+            f"{code_col}INBOUND  {seq_lbl} (HTTP {code}){C_RESET}  {C_DIM}·{C_RESET}  {detail}"
+        )
+
+    seq_num = int(ev.get("seq") or 0)
+    turn_red = int(
+        ev["turn_spans_redacted"]
+        if "turn_spans_redacted" in ev
+        else (ev.get("new_spans_redacted") or 0)
+    )
+    hist_red = int(ev.get("history_spans_redacted") or 0)
+    if not full and ev.get("background") and turn_red == 0:
+        if hidden_seqs is not None and seq_num > 0:
+            hidden_seqs.add(seq_num)
+        return None
+
+    raw_blocks = ev.get("blocks") or []
+    fg_blocks = [
+        b
+        for b in raw_blocks
+        if full
+        or b.get("source") in ("user_prompt", "tool_output")
+        or int(b.get("redacted_count") or 0) > 0
+    ]
+    if not full and turn_red == 0 and fg_blocks:
+        if all(
+            str(b.get("text") or "").lstrip().startswith("This is an app-generated request")
+            for b in fg_blocks
+        ):
+            if hidden_seqs is not None and seq_num > 0:
+                hidden_seqs.add(seq_num)
+            return None
+
+    seq_lbl = f"#{seq_num:02d}" if seq_num > 0 else "#??"
+    short_target = _short_endpoint(str(ev.get("target_url") or ev.get("protocol") or "upstream"))
+    sid = str(ev.get("session_id") or "default")
+    proto = str(ev.get("protocol") or "")
+    if sid.startswith("codex"):
+        agent_tag = "Codex"
+    elif "claude" in sid or proto == "anthropic":
+        agent_tag = "Claude Code"
+    elif proto.startswith("wrap_"):
+        agent_tag = f"CLI Wrap ({proto[5:]})"
+    else:
+        agent_tag = "Agent"
+
+    model = str(ev.get("model") or "default")
+    ms = float(ev.get("mist_ms") or 0.0)
+    ms_str = f"{ms:.0f} ms" if ms >= 10 else f"{ms:.1f} ms"
+    cached_n = int(ev.get("cached_blocks") or 0)
+    fresh_n = int(ev.get("fresh_blocks") or 0)
+    zero_leak = bool(ev.get("zero_leak", True))
+
+    if not full and not fg_blocks and turn_red == 0 and hist_red == 0:
+        leak_short = f"{C_GREEN}ZERO-LEAK OK{C_RESET}" if zero_leak else f"{C_RED}LEAK-CHECK !{C_RESET}"
+        return (
+            f"\n  {C_RAIL}-->{C_RESET} {C_DIM}{ts_str} · OUTBOUND {seq_lbl} ({ms_str}) · "
+            f"Continuation sync (0 new blocks · {cached_n} cached) ·{C_RESET} {leak_short}"
+        )
+
+    from collections import Counter
+    active_kinds = ev.get("turn_kinds") if "turn_kinds" in ev else (ev.get("kinds") or [])
+    kind_counts = Counter(active_kinds)
+
+    def _kind_color(k_up: str) -> str:
+        if k_up in _HIGH_RISK_KINDS:
+            return C_AMBER
+        if k_up in _PII_KINDS:
+            return C_CYAN
+        return C_VIOLET
+
+    def _color_tokens(s: str) -> str:
+        if not use_color:
+            return s
+
+        def _sub(m: re.Match[str]) -> str:
+            k_up = m.group(2).upper()
+            return f"{_kind_color(k_up)}{m.group(0)}{C_RESET}"
+
+        return _WIRE_TOK_RE.sub(_sub, s)
+
+    title_plain = f" {seq_lbl} · {ts_str} · OUTBOUND WIRE RECEIPT "
+    pad_dash = "─" * max(3, rule_w - len(title_plain) - 3)
+
+    out: list[str] = [""]
+    out.append(f"{C_RAIL}╭──{C_RESET}{C_BOLD}{title_plain}{C_RESET}{C_RAIL}{pad_dash}{C_RESET}")
+    out.append(
+        f"{C_RAIL}│{C_RESET}  {C_DIM}FLOW   {C_RESET}  "
+        f"{C_BOLD}{agent_tag}{C_RESET}  {C_DIM}-->{C_RESET}  "
+        f"{C_CYAN}Polaris-Mist ({ms_str}){C_RESET}  {C_DIM}-->{C_RESET}  "
+        f"{C_BOLD}{short_target}{C_RESET}"
+    )
+    out.append(
+        f"{C_RAIL}│{C_RESET}  {C_DIM}SESSION{C_RESET}  {sid[:24]:<26}"
+        f"{C_DIM}MODEL{C_RESET}   {model}"
+    )
+
+    leak_badge = f"{C_GREEN}ZERO-LEAK OK{C_RESET}" if zero_leak else f"{C_RED}LEAK-CHECK !{C_RESET}"
+    if turn_red > 0:
+        badges = " ".join(
+            f"{_kind_color(k.upper())}[{k.upper()} x{c}]{C_RESET}"
+            for k, c in kind_counts.most_common(5)
+        )
+        hist_note = f"  {C_DIM}(+{hist_red} re-masked in history){C_RESET}" if hist_red > 0 else ""
+        out.append(
+            f"{C_RAIL}│{C_RESET}  {C_DIM}SHIELD {C_RESET}  "
+            f"{C_GREEN}MASKED {turn_red} SPAN{'S' if turn_red != 1 else ''}{C_RESET}  {badges}{hist_note}  {leak_badge}"
+        )
+    elif hist_red > 0:
+        out.append(
+            f"{C_RAIL}│{C_RESET}  {C_DIM}SHIELD {C_RESET}  "
+            f"{C_DIM}CLEAN (0 new spans · {hist_red} re-masked in prior history){C_RESET}  {leak_badge}"
+        )
+    else:
+        out.append(
+            f"{C_RAIL}│{C_RESET}  {C_DIM}SHIELD {C_RESET}  "
+            f"{C_DIM}CLEAN (0 new sensitive spans · {cached_n} cached){C_RESET}  {leak_badge}"
+        )
+
+    out.append(f"{C_RAIL}├{'─' * (rule_w - 1)}{C_RESET}")
+
+    if not full and len(fg_blocks) > 2:
+        user_blks = [b for b in fg_blocks if b.get("source") == "user_prompt"]
+        masked_tools = [b for b in fg_blocks if b.get("source") != "user_prompt" and int(b.get("redacted_count") or 0) > 0]
+        clean_tools = [b for b in fg_blocks if b.get("source") != "user_prompt" and int(b.get("redacted_count") or 0) == 0]
+        selected_blocks = user_blks + masked_tools[:3]
+        if not selected_blocks and clean_tools:
+            selected_blocks = [clean_tools[-1]]
+            folded_clean_tools = len(clean_tools) - 1
+        else:
+            folded_clean_tools = len(clean_tools) + max(0, len(masked_tools) - 3)
+    else:
+        selected_blocks = fg_blocks
+        folded_clean_tools = 0
+
+    if selected_blocks:
+        for b_idx, blk in enumerate(selected_blocks):
+            if b_idx > 0:
+                out.append(f"{C_RAIL}│{C_RESET}  {C_DIM}{'┄' * (rule_w - 5)}{C_RESET}")
+            src = blk.get("source", "user_prompt")
+            label = (
+                "OUTBOUND USER PROMPT"
+                if src == "user_prompt"
+                else ("OUTBOUND TOOL OUTPUT" if src == "tool_output" else "OUTBOUND SYSTEM CONTEXT")
+            )
+            b_red = int(blk.get("redacted_count") or 0)
+            if b_red > 0:
+                sub_note = f"{C_GREEN}({b_red} masked before egress){C_RESET}"
+            elif blk.get("cached"):
+                sub_note = f"{C_DIM}(verified from session cache){C_RESET}"
+            else:
+                sub_note = f"{C_DIM}(exact payload sent to external API){C_RESET}"
+
+            out.append(f"{C_RAIL}│{C_RESET}  {C_BOLD}{label}{C_RESET}  {sub_note}")
+            out.append(f"{C_RAIL}│{C_RESET}")
+
+            raw_txt = str(blk.get("text") or "").strip("\n")
+            txt_lines = raw_txt.splitlines() or [""]
+            max_lines = 9999 if full else (24 if src == "user_prompt" else 8)
+
+            if len(txt_lines) <= max_lines:
+                indexed_lines = list(enumerate(txt_lines, start=1))
+                omitted = 0
+            else:
+                tok_matches = [
+                    (idx, ln)
+                    for idx, ln in enumerate(txt_lines, start=1)
+                    if _WIRE_TOK_RE.search(ln)
+                ]
+                if tok_matches:
+                    indexed_lines = tok_matches[:max_lines]
+                else:
+                    indexed_lines = list(enumerate(txt_lines[:max_lines], start=1))
+                omitted = max(0, len(txt_lines) - len(indexed_lines))
+
+            num_w = max(2, len(str(indexed_lines[-1][0])) if indexed_lines else 2)
+            rendered_rows: list[tuple[bool, str]] = []
+            for lno, ln in indexed_lines:
+                wrapped = _wrap_display_line(ln, width=9999 if full else text_w)
+                for w_i, seg in enumerate(wrapped):
+                    gutter = f"{lno:>{num_w}} │ " if w_i == 0 else f"{' ' * num_w} · "
+                    has_tok = bool(_WIRE_TOK_RE.search(seg))
+                    rendered_rows.append((has_tok, f"{C_RAIL}│{C_RESET}   {C_DIM}{gutter}{C_RESET}{_color_tokens(seg)}"))
+
+            max_wrapped = 9999 if full else (28 if src == "user_prompt" else 10)
+            if len(rendered_rows) > max_wrapped:
+                tok_idxs = [i for i, (ht, _) in enumerate(rendered_rows) if ht]
+                if tok_idxs:
+                    keep: set[int] = {0, 1}
+                    for ti in tok_idxs:
+                        for nb in (ti - 1, ti, ti + 1):
+                            if 0 <= nb < len(rendered_rows) and len(keep) < max_wrapped:
+                                keep.add(nb)
+                    kept_rows = [rendered_rows[i][1] for i in sorted(keep)[:max_wrapped]]
+                else:
+                    kept_rows = [r[1] for r in rendered_rows[:max_wrapped]]
+                omitted += len(rendered_rows) - len(kept_rows)
+                out.extend(kept_rows)
+            else:
+                out.extend(r[1] for r in rendered_rows)
+
+            if omitted > 0:
+                out.append(
+                    f"{C_RAIL}│{C_RESET}   {C_DIM}{' ' * num_w} ... ({omitted} more lines folded — run `polaris-mist watch --full`){C_RESET}"
+                )
+            out.append(f"{C_RAIL}│{C_RESET}")
+        if folded_clean_tools > 0:
+            out.append(
+                f"{C_RAIL}│{C_RESET}  {C_DIM}+ {folded_clean_tools} additional tool block{'s' if folded_clean_tools != 1 else ''} verified & transmitted (`--full` to expand){C_RESET}"
+            )
+            out.append(f"{C_RAIL}│{C_RESET}")
+    else:
+        out.append(
+            f"{C_RAIL}│{C_RESET}  {C_DIM}Continuation turn ({fresh_n} fresh / {cached_n} cached blocks — all verified clean){C_RESET}"
+        )
+
+    out.append(f"{C_RAIL}╰{'─' * (rule_w - 1)}{C_RESET}")
+    return "\n".join(out)
+
+
+def cmd_watch(args: argparse.Namespace) -> int:
+    url = _shield_url(args.host, args.port)
+    use_color = sys.stdout.isatty() and not os.environ.get("NO_COLOR") and not getattr(args, "no_color", False)
+    replay = 0 if args.no_replay else max(0, int(args.replay))
+    hidden_seqs: set[int] = set()
+
+    if args.once:
+        try:
+            with _NO_PROXY_OPENER.open(f"{url}/local/wire?after=-1&replay={max(1, replay)}", timeout=5.0) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
+            print(f"Shield daemon is not reachable at {url} ({exc}). Run `polaris-mist enable` first.", file=sys.stderr)
+            return 1
+        events = data.get("events") or []
+        if not events:
+            print("No recent outbound requests captured yet. Send a message in Codex or Claude Code to inspect.")
+            return 0
+        for ev in events:
+            if args.json:
+                print(json.dumps(ev, ensure_ascii=False))
+            else:
+                rendered = _render_wire_event(ev, full=args.full, use_color=use_color, hidden_seqs=hidden_seqs)
+                if rendered is not None:
+                    print(rendered)
+        return 0
+
+    if not args.json:
+        bold = "\033[1m" if use_color else ""
+        dim = "\033[2m" if use_color else ""
+        rail = "\033[38;5;39m" if use_color else ""
+        green = "\033[1;38;5;42m" if use_color else ""
+        amber = "\033[1;38;5;214m" if use_color else ""
+        cyan = "\033[1;38;5;45m" if use_color else ""
+        violet = "\033[1;38;5;141m" if use_color else ""
+        rst = "\033[0m" if use_color else ""
+        term_cols = shutil.get_terminal_size((80, 24)).columns
+        bw = max(44, min(78, term_cols - 2))
+        print(f"{rail}╭{'─' * (bw - 2)}╮{rst}")
+        print(f"{rail}│{rst}  {bold}POLARIS-MIST · LIVE OUTBOUND WIRE INSPECTOR{rst}")
+        print(f"{rail}│{rst}  {dim}Gateway{rst}  {green}{url}{rst}  {dim}(Zero Plaintext Stored · RAM Stream){rst}")
+        print(f"{rail}│{rst}  {dim}Legend {rst}  {amber}[CREDENTIAL/SECRET]{rst}  {cyan}[PII/IDENTITY]{rst}  {violet}[ORG/CONTEXT]{rst}")
+        print(f"{rail}╰{'─' * (bw - 2)}╯{rst}")
+        print(f"  {dim}Listening for outbound LLM API calls... (Press Ctrl+C to stop){rst}")
+        sys.stdout.flush()
+
+    first_connect = True
+    try:
+        while True:
+            cur_replay = replay if first_connect else 0
+            try:
+                req = urllib.request.Request(f"{url}/local/watch?replay={cur_replay}", method="GET")
+                with _NO_PROXY_OPENER.open(req, timeout=45.0) as resp:
+                    first_connect = False
+                    while True:
+                        raw_line = resp.readline()
+                        if not raw_line:
+                            break
+                        line = raw_line.decode("utf-8", errors="replace").strip()
+                        if not line or not line.startswith("data:"):
+                            continue
+                        payload_str = line[5:].strip()
+                        if not payload_str:
+                            continue
+                        ev = json.loads(payload_str)
+                        if args.json:
+                            print(json.dumps(ev, ensure_ascii=False), flush=True)
+                        else:
+                            rendered = _render_wire_event(
+                                ev, full=args.full, use_color=use_color, hidden_seqs=hidden_seqs
+                            )
+                            if rendered is not None:
+                                print(rendered, flush=True)
+            except KeyboardInterrupt:
+                raise
+            except Exception:
+                time.sleep(1.0)
+    except KeyboardInterrupt:
+        if not args.json:
+            print("\nStopped Polaris-Mist wire inspector.")
+        return 0
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     url = _shield_url(args.host, args.port)
     try:
@@ -954,7 +1359,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 
 def main() -> None:
-    subcommands = {"agents", "enable", "disable", "run", "wrap", "env", "status", "audit", "serve"}
+    subcommands = {"agents", "enable", "disable", "run", "wrap", "env", "status", "audit", "watch", "serve"}
     # Backward compatibility: `polaris-mist --text "..." --redact` delegates directly to pipeline CLI
     if len(sys.argv) > 1 and sys.argv[1] not in subcommands and sys.argv[1] not in ("-h", "--help"):
         from polaris_mist.pipeline import main as pipeline_main
@@ -1037,6 +1442,16 @@ def main() -> None:
     p_au.add_argument("--port", type=int, default=8787)
     p_au.add_argument("--limit", type=int, default=20, help="Maximum recent entries to show (default: 20)")
 
+    p_wt = sub.add_parser("watch", help="Live terminal view of exact outbound redacted prompts sent to external APIs")
+    p_wt.add_argument("--host", default="127.0.0.1")
+    p_wt.add_argument("--port", type=int, default=8787)
+    p_wt.add_argument("--replay", type=int, default=3, help="Number of recent events to replay on connect (default: 3)")
+    p_wt.add_argument("--no-replay", action="store_true", help="Only show new outbound requests starting from now")
+    p_wt.add_argument("--full", action="store_true", help="Show complete untruncated tool outputs and context blocks")
+    p_wt.add_argument("--once", action="store_true", help="Print recent outbound payloads once and exit")
+    p_wt.add_argument("--json", action="store_true", help="Output raw JSONL wire events")
+    p_wt.add_argument("--no-color", action="store_true", help="Disable ANSI colors")
+
     p_sv = sub.add_parser("serve", help="Run shield proxy server in foreground")
     p_sv.add_argument("--host", default="127.0.0.1")
     p_sv.add_argument("--port", type=int, default=8787)
@@ -1060,6 +1475,8 @@ def main() -> None:
         raise SystemExit(cmd_status(args))
     if args.command == "audit":
         raise SystemExit(cmd_audit(args))
+    if args.command == "watch":
+        raise SystemExit(cmd_watch(args))
     if args.command == "serve":
         raise SystemExit(cmd_serve(args))
 

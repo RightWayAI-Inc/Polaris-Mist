@@ -97,11 +97,14 @@ class StreamingPlaceholderRehydrator:
         self.sink = sink
         self.json_escaped = json_escaped
         self.buf = ""
+        self.restored_count = 0
 
     def _restore_one(self, token_str: str) -> str:
         restored = self.gateway.rehydrate(token_str, sink=self.sink)
-        if self.json_escaped and restored != token_str:
-            return json.dumps(restored, ensure_ascii=False)[1:-1]
+        if restored != token_str:
+            self.restored_count += 1
+            if self.json_escaped:
+                return json.dumps(restored, ensure_ascii=False)[1:-1]
         return restored
 
     def push(self, chunk: str) -> str:
@@ -175,6 +178,9 @@ class MistShieldEngine:
         self._max_sessions = 256
         self._max_text_cache = 4096
         self.audit_log: deque[dict[str, Any]] = deque(maxlen=200)
+        self._wire_lock = threading.Lock()
+        self._wire_seq = 0
+        self.wire_log: deque[dict[str, Any]] = deque(maxlen=120)
         self.total_spans_redacted = 0
         now = time.time()
         self.last_active_ts = now
@@ -205,6 +211,23 @@ class MistShieldEngine:
         threading.Thread(
             target=self.warmup_once, kwargs={"non_blocking": False}, daemon=True
         ).start()
+
+    def push_wire_event(self, event: dict[str, Any]) -> int:
+        """Append a zero-plaintext wire inspection event and return its monotonic sequence number."""
+        with self._wire_lock:
+            self._wire_seq += 1
+            seq = self._wire_seq
+            item = {"seq": seq, **event}
+            self.wire_log.append(item)
+            return seq
+
+    def get_wire_events(self, after_seq: int = 0, replay: int = 3) -> tuple[list[dict[str, Any]], int]:
+        with self._wire_lock:
+            cur_seq = self._wire_seq
+            items = list(self.wire_log)
+        if after_seq < 0:
+            return (items[-replay:] if replay > 0 else []), cur_seq
+        return [e for e in items if int(e.get("seq", 0)) > after_seq], cur_seq
 
     def _keepalive_loop(self) -> None:
         while True:
@@ -347,81 +370,290 @@ def resolve_session_id(request: Request, body: dict[str, Any]) -> str:
     return "desktop_default"
 
 
+_META_PREFIXES = (
+    "<environment_context>",
+    "<permissions",
+    "# AGENTS.md",
+    "<collaboration_mode>",
+    "<skills_instructions>",
+    "<app-context>",
+    "<user_instructions>",
+    "<system-reminder>",
+    "<turn_aborted>",
+)
+
+_BACKGROUND_APP_PREFIXES = (
+    "This is an app-generated request for a suggested next user message.",
+    "You are generating a concise title for a coding session",
+)
+
+_TRIVIAL_TOOL_RE = re.compile(r"^Script completed\s+Wall time [0-9.]+ seconds\s+Output:\s*$", re.DOTALL)
+
+
+def _classify_block_source(raw_source: str, text: str) -> str:
+    stripped = text.lstrip()
+    if stripped.startswith(_BACKGROUND_APP_PREFIXES):
+        return "background_app"
+    if raw_source == "user_prompt" and stripped.startswith(_META_PREFIXES):
+        return "context_meta"
+    return raw_source
+
+
+_TOOL_OUTPUT_TYPES = {
+    "function_call_output",
+    "custom_tool_call_output",
+    "local_shell_call_output",
+    "computer_call_output",
+}
+_TOOL_CALL_TYPES = {
+    "function_call",
+    "custom_tool_call",
+    "local_shell_call",
+    "computer_call",
+}
+_MODEL_TURN_TYPES = _TOOL_CALL_TYPES | {
+    "reasoning",
+    "web_search_call",
+    "file_search_call",
+    "mcp_call",
+    "code_interpreter_call",
+}
+
+
+def _is_responses_tool_output(item: dict[str, Any]) -> bool:
+    return item.get("type") in _TOOL_OUTPUT_TYPES or "output" in item
+
+
+def _compute_responses_tail_start(inp: list[Any]) -> int:
+    """Return the start index of the current turn's outbound items in an OpenAI Responses `input` list."""
+    n = len(inp)
+    idx = n - 1
+    while idx >= 0 and not isinstance(inp[idx], dict):
+        idx -= 1
+    if idx < 0:
+        return 0
+
+    last = inp[idx]
+    if last.get("role") == "user":
+        while idx >= 0:
+            cur = inp[idx]
+            if isinstance(cur, dict):
+                if cur.get("role") not in ("user", "system", "developer", None):
+                    break
+                if cur.get("type") in (_MODEL_TURN_TYPES | _TOOL_OUTPUT_TYPES):
+                    break
+            idx -= 1
+        return idx + 1
+
+    if _is_responses_tool_output(last):
+        while idx >= 0:
+            cur = inp[idx]
+            if not isinstance(cur, dict) or not _is_responses_tool_output(cur):
+                break
+            idx -= 1
+        fco_start = idx + 1
+        probe = idx
+        saw_interleaved_out = False
+        while probe >= 0 and (fco_start - probe) <= 24:
+            cur = inp[probe]
+            if not isinstance(cur, dict):
+                probe -= 1
+                continue
+            ctype = cur.get("type")
+            crole = cur.get("role")
+            if ctype == "reasoning":
+                return (probe + 1) if saw_interleaved_out else fco_start
+            if crole in ("assistant", "user"):
+                break
+            if ctype in _TOOL_CALL_TYPES:
+                probe -= 1
+                continue
+            if _is_responses_tool_output(cur):
+                saw_interleaved_out = True
+                probe -= 1
+                continue
+            break
+        return fco_start
+
+    return n
+
+
+def _verify_block_zero_leak(
+    raw_text: str,
+    sanitized_text: str,
+    mentions: list[dict[str, Any]],
+) -> bool:
+    """Verify every detected non-overlapping span in raw_text was replaced in sanitized_text."""
+    if not mentions:
+        return True
+    n_raw = len(raw_text)
+    sorted_ms = sorted(
+        (
+            (int(m["start"]), int(m["end"]), str(m.get("quote") or ""))
+            for m in mentions
+            if int(m.get("start", -1)) >= 0 and int(m.get("end", -1)) > int(m.get("start", -1))
+        ),
+        key=lambda x: (x[0], x[1]),
+    )
+    valid_spans: list[tuple[int, int, str]] = []
+    complement_parts: list[str] = []
+    cur = 0
+    for s, e, q in sorted_ms:
+        if s < cur or e > n_raw:
+            continue
+        if not raw_text[s:e].strip():
+            continue
+        complement_parts.append(raw_text[cur:s])
+        valid_spans.append((s, e, q))
+        cur = e
+    complement_parts.append(raw_text[cur:])
+    if not valid_spans:
+        return True
+
+    complement_str = "\x00".join(complement_parts)
+    total_san_toks = len(PolarisReversibleGateway._TOK_RE.findall(sanitized_text))
+    total_comp_toks = len(PolarisReversibleGateway._TOK_RE.findall(complement_str))
+    if (total_san_toks - total_comp_toks) < len(valid_spans):
+        return False
+
+    for s, e, q in valid_spans:
+        for cand in (raw_text[s:e].strip(), q.strip()):
+            if len(cand) >= 3 and cand not in complement_str and cand in sanitized_text:
+                return False
+    return True
+
+
 def sanitize_payload(
     engine: MistShieldEngine,
     protocol: str,
     body: dict[str, Any],
     session_id: str,
+    target_url: str = "",
 ) -> dict[str, Any]:
     """Sanitizes user prompts and local tool/file outputs while preserving static prompt caches."""
     t0 = time.perf_counter()
     new_mentions: list[dict[str, Any]] = []
+    turn_mentions: list[dict[str, Any]] = []
+    history_mentions: list[dict[str, Any]] = []
     cache_hits = 0
     fresh_blocks = 0
+    leak_failures = 0
+    turn_wire_blocks: list[dict[str, Any]] = []
+    has_bg_instruction = False
 
-    def _clean(s: str) -> str:
-        nonlocal cache_hits, fresh_blocks
+    def _clean(s: str, source: str = "user_prompt", in_tail: bool = True) -> str:
+        nonlocal cache_hits, fresh_blocks, leak_failures
         if not isinstance(s, str) or not s:
             return s
         has_note = GUARD_NOTE in s
         target = s.replace(GUARD_NOTE + "\n\n", "").replace(GUARD_NOTE, "") if has_note else s
         san, ms, hit = engine.sanitize_text(target, session_id=session_id)
+        eff_source = _classify_block_source(source, san)
+        blk_info = {
+            "source": eff_source,
+            "text": san[:16384],
+            "truncated": len(san) > 16384,
+            "total_chars": len(san),
+            "redacted_count": 0 if hit else len(ms),
+            "kinds": [] if hit else [m["kind"] for m in ms],
+            "cached": hit,
+        }
         if hit:
             cache_hits += 1
         else:
             fresh_blocks += 1
             new_mentions.extend(ms)
+            if in_tail:
+                turn_mentions.extend(ms)
+            else:
+                history_mentions.extend(ms)
+            if ms and not _verify_block_zero_leak(target, san, ms):
+                leak_failures += 1
+        if in_tail and san.strip():
+            turn_wire_blocks.append(blk_info)
         return (GUARD_NOTE + "\n\n" + san) if has_note else san
 
-    def _clean_any_output(val: Any) -> Any:
+    def _clean_any_output(val: Any, source: str = "tool_output", in_tail: bool = True) -> Any:
         if isinstance(val, str):
-            return _clean(val)
+            s_strip = val.strip()
+            if _TRIVIAL_TOOL_RE.match(s_strip):
+                return val
+            if s_strip.startswith("{") and s_strip.endswith("}") and _is_valid_json(s_strip):
+                parsed = json.loads(s_strip)
+                if isinstance(parsed, dict) and any(
+                    k in parsed for k in ("output", "stdout", "stderr", "text", "content", "body")
+                ):
+                    cleaned_obj = _clean_any_output(parsed, source=source, in_tail=in_tail)
+                    return json.dumps(cleaned_obj, ensure_ascii=False)
+            return _clean(val, source=source, in_tail=in_tail)
         if isinstance(val, list):
-            return [_clean_any_output(v) for v in val]
+            return [_clean_any_output(v, source=source, in_tail=in_tail) for v in val]
         if isinstance(val, dict):
             return {
-                k: (_clean_any_output(v) if k in ("text", "output", "body", "content", "stdout", "stderr") else v)
+                k: (
+                    _clean_any_output(v, source=source, in_tail=in_tail)
+                    if k in ("text", "output", "body", "content", "stdout", "stderr")
+                    else v
+                )
                 for k, v in val.items()
             }
         return val
 
-    def _clean_content_blocks(blocks: Any) -> Any:
+    def _clean_content_blocks(blocks: Any, default_source: str = "user_prompt", in_tail: bool = True) -> Any:
         if isinstance(blocks, str):
-            return _clean(blocks)
+            return _clean(blocks, source=default_source, in_tail=in_tail)
         if isinstance(blocks, list):
             for blk in blocks:
                 if not isinstance(blk, dict):
                     continue
                 btype = blk.get("type")
                 if btype in ("text", "input_text", "output_text") and isinstance(blk.get("text"), str):
-                    blk["text"] = _clean(blk["text"])
+                    blk["text"] = _clean(blk["text"], source=default_source, in_tail=in_tail)
                 elif btype == "tool_result" and "content" in blk:
-                    blk["content"] = _clean_any_output(blk["content"])
+                    blk["content"] = _clean_any_output(blk["content"], source="tool_output", in_tail=in_tail)
         return blocks
 
     if protocol == "anthropic":
         sys_field = body.get("system")
         if isinstance(sys_field, str):
+            if sys_field.lstrip().startswith(_BACKGROUND_APP_PREFIXES):
+                has_bg_instruction = True
             body["system"] = GUARD_NOTE + "\n\n" + sys_field
         elif isinstance(sys_field, list):
             body["system"] = [{"type": "text", "text": GUARD_NOTE}] + sys_field
         else:
             body["system"] = GUARD_NOTE
 
-        for msg in body.get("messages", []):
+        msgs = body.get("messages", [])
+        last_asst_idx = -1
+        for idx, m in enumerate(msgs):
+            if isinstance(m, dict) and m.get("role") == "assistant":
+                last_asst_idx = idx
+        for idx, msg in enumerate(msgs):
             if isinstance(msg, dict) and msg.get("role") == "user" and "content" in msg:
-                msg["content"] = _clean_content_blocks(msg["content"])
+                msg["content"] = _clean_content_blocks(
+                    msg["content"], default_source="user_prompt", in_tail=(idx > last_asst_idx)
+                )
 
     elif protocol == "openai_chat":
         msgs = body.get("messages", [])
+        last_asst_idx = -1
+        for idx, m in enumerate(msgs):
+            if isinstance(m, dict) and m.get("role") == "assistant":
+                last_asst_idx = idx
         injected_note = False
-        for msg in msgs:
+        for idx, msg in enumerate(msgs):
             if not isinstance(msg, dict):
                 continue
             role = msg.get("role")
             if role in ("user", "tool") and "content" in msg and msg["content"] is not None:
-                msg["content"] = _clean_content_blocks(msg["content"])
+                src = "tool_output" if role == "tool" else "user_prompt"
+                msg["content"] = _clean_content_blocks(
+                    msg["content"], default_source=src, in_tail=(idx > last_asst_idx)
+                )
             if not injected_note and role in ("system", "developer") and isinstance(msg.get("content"), str):
+                if msg["content"].lstrip().startswith(_BACKGROUND_APP_PREFIXES):
+                    has_bg_instruction = True
                 msg["content"] = GUARD_NOTE + "\n\n" + msg["content"]
                 injected_note = True
         if not injected_note:
@@ -430,17 +662,21 @@ def sanitize_payload(
     elif protocol == "openai_responses":
         inst = body.get("instructions")
         if isinstance(inst, str) and inst:
+            if inst.lstrip().startswith(_BACKGROUND_APP_PREFIXES):
+                has_bg_instruction = True
             body["instructions"] = GUARD_NOTE + "\n\n" + inst
         else:
             body["instructions"] = GUARD_NOTE
 
         inp = body.get("input")
         if isinstance(inp, str):
-            body["input"] = _clean(inp)
+            body["input"] = _clean(inp, source="user_prompt", in_tail=True)
         elif isinstance(inp, list):
-            for item in inp:
+            tail_start = _compute_responses_tail_start(inp)
+            for idx, item in enumerate(inp):
                 if not isinstance(item, dict):
                     continue
+                in_tail = idx >= tail_start
                 itype = item.get("type")
                 role = item.get("role")
                 if role == "user" and "content" in item:
@@ -450,16 +686,15 @@ def sanitize_payload(
                                 txt = blk["text"]
                                 if txt.lstrip().startswith(("<environment_context>", "<permissions", "# AGENTS.md")):
                                     continue
-                                blk["text"] = _clean(txt)
+                                blk["text"] = _clean(txt, source="user_prompt", in_tail=in_tail)
                     elif isinstance(item["content"], str):
-                        item["content"] = _clean(item["content"])
-                elif itype in ("function_call_output", "custom_tool_call_output", "local_shell_call_output") or "output" in item:
+                        item["content"] = _clean(item["content"], source="user_prompt", in_tail=in_tail)
+                elif _is_responses_tool_output(item):
                     if "output" in item:
-                        item["output"] = _clean_any_output(item["output"])
+                        item["output"] = _clean_any_output(item["output"], source="tool_output", in_tail=in_tail)
 
     dt_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-    serialized_after = json.dumps(body, ensure_ascii=False)
-    leaked = [m["quote"] for m in new_mentions if len(m["quote"]) >= 3 and m["quote"] in serialized_after]
+    zero_leak = leak_failures == 0
 
     record = {
         "ts": round(time.time(), 2),
@@ -469,10 +704,47 @@ def sanitize_payload(
         "fresh_blocks": fresh_blocks,
         "cached_blocks": cache_hits,
         "new_spans_redacted": len(new_mentions),
+        "turn_spans_redacted": len(turn_mentions),
+        "history_spans_redacted": len(history_mentions),
         "kinds": [m["kind"] for m in new_mentions],
-        "zero_leak": len(leaked) == 0,
+        "zero_leak": zero_leak,
     }
     engine.audit_log.append(record)
+
+    display_blocks = list(turn_wire_blocks)
+    is_bg_only = (
+        (
+            has_bg_instruction
+            or (
+                bool(display_blocks)
+                and all(b["source"] in ("background_app", "context_meta") for b in display_blocks)
+            )
+        )
+        and len(turn_mentions) == 0
+    )
+
+    wire_seq = engine.push_wire_event(
+        {
+            "type": "outbound",
+            "ts": record["ts"],
+            "protocol": protocol,
+            "session_id": session_id,
+            "target_url": target_url,
+            "model": str(body.get("model") or ""),
+            "mist_ms": dt_ms,
+            "fresh_blocks": fresh_blocks,
+            "cached_blocks": cache_hits,
+            "new_spans_redacted": len(new_mentions),
+            "turn_spans_redacted": len(turn_mentions),
+            "history_spans_redacted": len(history_mentions),
+            "kinds": record["kinds"],
+            "turn_kinds": [m["kind"] for m in turn_mentions],
+            "zero_leak": zero_leak,
+            "background": is_bg_only,
+            "blocks": display_blocks[-12:],
+        }
+    )
+    record["wire_seq"] = wire_seq
     return record
 
 
@@ -483,6 +755,8 @@ async def rehydrate_sse_stream(
     protocol: str,
     session_id: str,
     sink: str = "INTERNAL_AUTHORIZED",
+    req_seq: int = 0,
+    target_url: str = "",
 ) -> AsyncIterator[bytes]:
     gw = engine.get_gateway(session_id)
     rehydrators: dict[str, StreamingPlaceholderRehydrator] = {}
@@ -593,6 +867,20 @@ async def rehydrate_sse_stream(
         if buf:
             yield buf.encode("utf-8")
     finally:
+        if req_seq > 0:
+            restored_n = sum(r.restored_count for r in rehydrators.values())
+            engine.push_wire_event(
+                {
+                    "type": "inbound",
+                    "ts": round(time.time(), 2),
+                    "req_seq": req_seq,
+                    "protocol": protocol,
+                    "session_id": session_id,
+                    "target_url": target_url,
+                    "status_code": upstream_resp.status_code,
+                    "restored_count": restored_n,
+                }
+            )
         await upstream_resp.aclose()
         await client.aclose()
 
@@ -645,6 +933,7 @@ async def handle_llm_proxy(request: Request, upstream_base: str, upstream_path: 
     is_generation_post = request.method == "POST" and raw_bytes
     session_id = "desktop_default"
     is_stream = False
+    req_seq = 0
 
     if is_generation_post and protocol != "passthrough":
         try:
@@ -652,7 +941,8 @@ async def handle_llm_proxy(request: Request, upstream_base: str, upstream_path: 
             if isinstance(body, dict):
                 session_id = resolve_session_id(request, body)
                 is_stream = bool(body.get("stream", False))
-                await asyncio.to_thread(sanitize_payload, ENGINE, protocol, body, session_id)
+                rec = await asyncio.to_thread(sanitize_payload, ENGINE, protocol, body, session_id, target_url)
+                req_seq = int(rec.get("wire_seq") or 0)
                 raw_bytes = json.dumps(body, ensure_ascii=False).encode("utf-8")
         except Exception:
             pass
@@ -664,7 +954,16 @@ async def handle_llm_proxy(request: Request, upstream_base: str, upstream_path: 
 
     if protocol != "passthrough" and (is_stream or "text/event-stream" in resp_ctype):
         return StreamingResponse(
-            rehydrate_sse_stream(upstream_resp, client, ENGINE, protocol, session_id, sink=sink),
+            rehydrate_sse_stream(
+                upstream_resp,
+                client,
+                ENGINE,
+                protocol,
+                session_id,
+                sink=sink,
+                req_seq=req_seq,
+                target_url=target_url,
+            ),
             status_code=upstream_resp.status_code,
             headers=_clean_inbound_headers(upstream_resp.headers),
             media_type="text/event-stream",
@@ -695,6 +994,20 @@ async def handle_llm_proxy(request: Request, upstream_base: str, upstream_path: 
         except Exception:
             pass
 
+    if req_seq > 0 and protocol != "passthrough":
+        ENGINE.push_wire_event(
+            {
+                "type": "inbound",
+                "ts": round(time.time(), 2),
+                "req_seq": req_seq,
+                "protocol": protocol,
+                "session_id": session_id,
+                "target_url": target_url,
+                "status_code": upstream_resp.status_code,
+                "restored_count": 0,
+            }
+        )
+
     return Response(
         content=resp_bytes,
         status_code=upstream_resp.status_code,
@@ -722,6 +1035,57 @@ async def route_audit(_request: Request) -> JSONResponse:
     return JSONResponse({"audit": list(ENGINE.audit_log)})
 
 
+async def route_local_wire(request: Request) -> JSONResponse:
+    assert ENGINE is not None
+    try:
+        after = int(request.query_params.get("after", "-1"))
+    except ValueError:
+        after = -1
+    try:
+        replay = max(0, min(100, int(request.query_params.get("replay", "3"))))
+    except ValueError:
+        replay = 3
+    events, cur_seq = ENGINE.get_wire_events(after_seq=after, replay=replay)
+    return JSONResponse({"events": events, "latest_seq": cur_seq})
+
+
+async def route_local_watch(request: Request) -> StreamingResponse:
+    assert ENGINE is not None
+    try:
+        replay = max(0, min(50, int(request.query_params.get("replay", "3"))))
+    except ValueError:
+        replay = 3
+
+    async def _event_gen() -> AsyncIterator[bytes]:
+        assert ENGINE is not None
+        initial, cur_seq = ENGINE.get_wire_events(after_seq=-1, replay=replay)
+        for ev in initial:
+            yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n".encode("utf-8")
+        last_seq = cur_seq
+        ticks = 0
+        while True:
+            if await request.is_disconnected():
+                break
+            await asyncio.sleep(0.15)
+            new_evs, cur_seq = ENGINE.get_wire_events(after_seq=last_seq)
+            if new_evs:
+                for ev in new_evs:
+                    yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n".encode("utf-8")
+                last_seq = cur_seq
+                ticks = 0
+            else:
+                ticks += 1
+                if ticks >= 100:
+                    yield b": keepalive\n\n"
+                    ticks = 0
+
+    return StreamingResponse(
+        _event_gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 async def route_local_redact(request: Request) -> JSONResponse:
     assert ENGINE is not None
     payload = await request.json()
@@ -731,10 +1095,11 @@ async def route_local_redact(request: Request) -> JSONResponse:
     t0 = time.perf_counter()
     sanitized, mentions, hit = await asyncio.to_thread(ENGINE.sanitize_text, text, session_id)
     dt_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-    leaked = [m["quote"] for m in mentions if len(m["quote"]) >= 3 and m["quote"] in sanitized]
+    zero_leak = True if hit else _verify_block_zero_leak(text, sanitized, mentions)
+    ts_now = round(time.time(), 2)
     ENGINE.audit_log.append(
         {
-            "ts": round(time.time(), 2),
+            "ts": ts_now,
             "protocol": protocol,
             "session_id": session_id,
             "mist_ms": dt_ms,
@@ -742,9 +1107,37 @@ async def route_local_redact(request: Request) -> JSONResponse:
             "cached_blocks": 1 if hit else 0,
             "new_spans_redacted": 0 if hit else len(mentions),
             "kinds": [m["kind"] for m in mentions],
-            "zero_leak": len(leaked) == 0,
+            "zero_leak": zero_leak,
         }
     )
+    if text.strip():
+        ENGINE.push_wire_event(
+            {
+                "type": "outbound",
+                "ts": ts_now,
+                "protocol": protocol,
+                "session_id": session_id,
+                "target_url": "local_cli_wrap",
+                "model": "",
+                "mist_ms": dt_ms,
+                "fresh_blocks": 0 if hit else 1,
+                "cached_blocks": 1 if hit else 0,
+                "new_spans_redacted": 0 if hit else len(mentions),
+                "kinds": [m["kind"] for m in mentions],
+                "zero_leak": zero_leak,
+                "blocks": [
+                    {
+                        "source": "user_prompt",
+                        "text": sanitized[:16384],
+                        "truncated": len(sanitized) > 16384,
+                        "total_chars": len(sanitized),
+                        "redacted_count": 0 if hit else len(mentions),
+                        "kinds": [] if hit else [m["kind"] for m in mentions],
+                        "cached": hit,
+                    }
+                ],
+            }
+        )
     return JSONResponse(
         {
             "redacted_text": sanitized,
@@ -813,6 +1206,8 @@ app = Starlette(
     routes=[
         Route("/health", route_health, methods=["GET"]),
         Route("/local/audit", route_audit, methods=["GET"]),
+        Route("/local/wire", route_local_wire, methods=["GET"]),
+        Route("/local/watch", route_local_watch, methods=["GET"]),
         Route("/local/warmup", route_local_warmup, methods=["POST"]),
         Route("/local/redact", route_local_redact, methods=["POST"]),
         Route("/local/restore", route_local_restore, methods=["POST"]),
