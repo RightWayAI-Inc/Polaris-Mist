@@ -422,9 +422,21 @@ AGENT_ALIASES = {
 }
 
 
+def _is_stub_shim(path_str: str) -> bool:
+    try:
+        p = Path(path_str)
+        if "/fennec/shims/" in path_str or p.stat().st_size < 1024:
+            head = p.read_bytes()[:1024].decode("utf-8", errors="ignore")
+            if "is not installed on this Mac" in head:
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def _find_binary(name: str) -> str | None:
     found = shutil.which(name)
-    if found:
+    if found and not _is_stub_shim(found):
         return found
     extra_dirs = [
         Path.home() / ".local" / "bin",
@@ -437,7 +449,7 @@ def _find_binary(name: str) -> str | None:
         extra_dirs.extend(sorted(nvm_root.glob("*/bin"), reverse=True))
     for d in extra_dirs:
         cand = d / name
-        if cand.is_file() and os.access(cand, os.X_OK):
+        if cand.is_file() and os.access(cand, os.X_OK) and not _is_stub_shim(str(cand)):
             return str(cand)
     return None
 

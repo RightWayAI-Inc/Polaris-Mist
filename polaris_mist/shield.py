@@ -968,7 +968,15 @@ async def handle_llm_proxy(request: Request, upstream_base: str, upstream_path: 
         except Exception:
             pass
 
-    client = httpx.AsyncClient(timeout=httpx.Timeout(600.0, connect=30.0), follow_redirects=True)
+    from polaris_mist.dashboard import _detect_macos_proxy
+
+    up_proxy = None
+    if target_url.startswith("https://"):
+        up_proxy = _detect_macos_proxy()
+    client_kw: dict[str, Any] = {"timeout": httpx.Timeout(600.0, connect=30.0), "follow_redirects": True}
+    if up_proxy:
+        client_kw["proxy"] = up_proxy
+    client = httpx.AsyncClient(**client_kw)
     req = client.build_request(method=request.method, url=target_url, headers=headers, content=raw_bytes)
     upstream_resp = await client.send(req, stream=True)
     resp_ctype = upstream_resp.headers.get("content-type", "")

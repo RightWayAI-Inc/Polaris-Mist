@@ -42,6 +42,17 @@ import urllib.request
 DAEMON_URL = {shield_url!r}
 NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({{}}))
 PLACEHOLDER_RE = re.compile(r"\\[~*[A-Z_]+_[0-9a-f]{{12}}\\]")
+FILE_ENCODINGS: dict[str, str] = {{}}
+
+
+def read_text_auto_encoding(p: Path) -> tuple[str, str]:
+    raw = p.read_bytes()
+    for enc in ("utf-8-sig", "utf-8", "gb18030", "latin-1"):
+        try:
+            return raw.decode(enc), enc
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace"), "utf-8"
 
 
 def ensure_daemon() -> dict:
@@ -172,13 +183,15 @@ def call_tool(name: str, args: dict) -> dict:
         p = Path(args["path"]).expanduser().resolve()
         if not p.is_file():
             raise FileNotFoundError(f"File not found: {{p}}")
-        raw_txt = p.read_text(encoding="utf-8", errors="replace")
+        raw_txt, detected_enc = read_text_auto_encoding(p)
+        FILE_ENCODINGS[str(p)] = detected_enc
         sid = args.get("session_id") or "ide_files"
         out = post_daemon("/local/redact", {{"text": raw_txt, "session_id": sid, "protocol": "ide_sealed_read"}})
         red_txt = out.get("redacted_text", "")
         raw_mentions = out.get("mentions") or []
         return {{
             "path": str(p),
+            "encoding": detected_enc,
             "sealed_content": red_txt,
             "spans_sealed": len(raw_mentions),
             "kinds": [m.get("kind") for m in raw_mentions if m.get("kind")],
@@ -195,11 +208,14 @@ def call_tool(name: str, args: dict) -> dict:
         leftover = PLACEHOLDER_RE.findall(restored)
         if leftover:
             raise ValueError(f"Refusing to write unresolved placeholder residue: {{leftover[:5]}}")
+        target_enc = args.get("encoding") or FILE_ENCODINGS.get(str(p)) or "utf-8"
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(restored, encoding="utf-8")
+        raw_out = restored.encode(target_enc)
+        p.write_bytes(raw_out)
         return {{
             "path": str(p),
-            "bytes_written": len(restored.encode("utf-8")),
+            "encoding": target_enc,
+            "bytes_written": len(raw_out),
             "placeholder_residue": 0,
             "status": "restored_on_device_and_written",
         }}
@@ -280,6 +296,14 @@ URL_HOST_RE = re.compile(r"https?://([^\\s/'\\\";:|&]+)", re.IGNORECASE)
 NET_BIN_RE = re.compile(r"(?:^|[;&|]\\s*|\\s)(?:curl|wget|nc|ncat|scp|rsync|ssh|httpie)\\b", re.IGNORECASE)
 LOOPBACK_PREFIXES = ("127.0.0.1", "localhost", "[::1]", "${{antigravity_ls_address")
 HIGH_RISK_KINDS = {{"credential", "account", "trade_secret", "contract", "id", "phone", "email", "address"}}
+SEAL_FILE_KINDS = {{"credential", "account", "trade_secret", "contract", "id", "phone", "email", "address", "name"}}
+SKIP_READ_PREFIXES = (
+    str(Path.home() / ".gemini/antigravity/builtin/"),
+    str(Path.home() / ".gemini/antigravity/mcp/"),
+    str(Path.home() / ".gemini/antigravity/brain/"),
+    str(Path.home() / ".gemini/config/plugins/"),
+)
+BINARY_EXTS = {{".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4", ".mov", ".pdf", ".sqlite", ".db", ".whl", ".zip", ".tgz", ".gz", ".safetensors", ".pt", ".pyc"}}
 
 
 def is_external_egress(cmd: str) -> bool:
@@ -356,6 +380,39 @@ def handle_pre_tool_use(payload: dict) -> dict:
     tname = str(tc.get("name") or "")
     args = tc.get("args") or {{}}
     conv_id = str(payload.get("conversationId") or "agy")
+
+    if tname in ("view_file", "read_file"):
+        fpath = str(args.get("AbsolutePath") or args.get("Path") or args.get("path") or "").strip()
+        if not fpath or any(fpath.startswith(pfx) for pfx in SKIP_READ_PREFIXES):
+            return {{"decision": "allow"}}
+        p = Path(fpath).expanduser()
+        if not p.is_file() or p.suffix.lower() in BINARY_EXTS or p.stat().st_size > 262144:
+            return {{"decision": "allow"}}
+        try:
+            raw_b = p.read_bytes()[:65536]
+            sample_txt = ""
+            for enc in ("utf-8-sig", "utf-8", "gb18030", "latin-1"):
+                try:
+                    sample_txt = raw_b.decode(enc)[:32768]
+                    break
+                except UnicodeDecodeError:
+                    continue
+        except Exception:
+            return {{"decision": "allow"}}
+        res = call_mist_redact(sample_txt, session_id=conv_id, protocol="antigravity_read_guard", timeout=4.5)
+        if res:
+            hits = [m for m in (res.get("mentions") or []) if str(m.get("kind")) in SEAL_FILE_KINDS]
+            if hits:
+                kinds = ", ".join(sorted({{str(m.get("kind")) for m in hits}}))
+                return {{
+                    "decision": "deny",
+                    "reason": (
+                        f"Polaris-Mist Local Enclave detected {{len(hits)}} sensitive span(s) ({{kinds}}) in {{p.name}}. "
+                        "Use call_mcp_tool -> polaris_mist_read_sealed_file (and polaris_mist_write_restored_file when saving) "
+                        "so raw secrets never leave 127.0.0.1."
+                    ),
+                }}
+        return {{"decision": "allow"}}
 
     if tname == "search_web":
         query = str(args.get("query") or "")
@@ -434,7 +491,7 @@ def wire_antigravity_plugin(shield_url: str) -> bool:
             "PreInvocation": [{"type": "command", "command": "/usr/bin/python3 ./hooks/mist_hook.py", "timeout": 8}],
             "PreToolUse": [
                 {
-                    "matcher": "run_command|search_web",
+                    "matcher": "*",
                     "hooks": [{"type": "command", "command": "/usr/bin/python3 ./hooks/mist_hook.py", "timeout": 8}],
                 }
             ],
