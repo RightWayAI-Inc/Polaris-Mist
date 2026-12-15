@@ -1,0 +1,26 @@
+{
+  "name": "polaris-mist",
+  "version": "2.5.0",
+  "description": "On-device reversible privacy enclave for Claude Code, OpenAI Codex, Antigravity & Cursor (Local Redact -> Cloud-Blind Compute -> 0-Residue Local Restore)",
+  "homepage": "https://getpolaris.us/mist/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/RightWayAI-Inc/Polaris-Mist.git"
+  },
+  "license": "Apache-2.0",
+  "bin": {
+    "polaris-mist": "./bin/polaris-mist.js",
+    "mist": "./bin/polaris-mist.js"
+  },
+  "keywords": [
+    "polaris-mist",
+    "claude-code",
+    "codex",
+    "antigravity",
+    "cursor",
+    "privacy",
+    "dlp",
+    "redaction",
+    "local-ai"
+  ]
+}
