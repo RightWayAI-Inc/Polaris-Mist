@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "polaris-mist"
-version = "2.4.3"
+version = "2.5.0"
 description = "Polaris-Mist: Enterprise LLM Data-Loss-Prevention Gateway via Selective Bidirectional Unmasking, Decoupled Risk Calibration, and Reversible Pseudonymization"
 readme = "README.md"
 license = {text = "Apache-2.0"}
@@ -34,9 +34,11 @@ benchmarks = ["datasets>=3.0.0"]
 
 [project.scripts]
 polaris-mist = "polaris_mist.cli:main"
+mist = "polaris_mist.cli:main"
 
 [project.urls]
-Homepage = "https://rightway.ai"
+Homepage = "https://getpolaris.us/mist/"
+Install = "https://getpolaris.us/mist/install"
 Paper = "https://arxiv.org/abs/2612.00074"
 Repository = "https://github.com/RightWayAI-Inc/Polaris-Mist"
 Model = "https://huggingface.co/RightWayAI/Polaris-Mist"

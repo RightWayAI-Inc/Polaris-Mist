@@ -26,11 +26,21 @@ import torch
 from huggingface_hub import snapshot_download
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response, StreamingResponse
+from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 import uvicorn
 import zstandard as zstd
 
+from polaris_mist.dashboard import (
+    activate_work_email,
+    build_ciso_report_data,
+    find_custom_org_mentions,
+    load_org_pack,
+    load_org_terms,
+    render_ciso_report_html,
+    render_local_dashboard_html,
+    save_org_terms,
+)
 from polaris_mist.gateway import PolarisReversibleGateway
 from polaris_mist.pipeline import PolarisMistPipeline
 
@@ -255,6 +265,10 @@ class MistShieldEngine:
                 self._sessions.popitem(last=False)
             return gw
 
+    def clear_text_cache(self) -> None:
+        with self._cache_lock:
+            self._text_cache.clear()
+
     def sanitize_text(
         self,
         text: str,
@@ -281,11 +295,13 @@ class MistShieldEngine:
                     if cand_phi in gw._vault_log:
                         auth_tokens.append((m_tok.start(), m_tok.end(), cand_phi))
 
+        custom_terms = load_org_terms()
+
         with self._gpu_lock:
             if self.device == "mps":
                 torch.mps.synchronize()
             self._last_gpu_touch_ts = time.time()
-            if not auth_tokens:
+            if not auth_tokens and not custom_terms:
                 env = self.pipe.pseudonymize(text, gateway=gw, doc_id=digest[:12])
                 sanitized = env["pseudonymized_text"]
                 mentions = env["mentions"]
@@ -296,13 +312,18 @@ class MistShieldEngine:
                     sanitize_unicode=True,
                     use_recommended_calibration=True,
                 )
-                mentions = [
-                    m
-                    for m in raw_mentions
-                    if m.get("start", -1) >= 0
-                    and m.get("end", -1) > m["start"]
-                    and not any(m["start"] < tb and m["end"] > ta for ta, tb, _ in auth_tokens)
-                ]
+                custom_mentions = find_custom_org_mentions(text, custom_terms) if custom_terms else []
+                merged: list[dict[str, Any]] = []
+                occupied: list[tuple[int, int]] = [(ta, tb) for ta, tb, _ in auth_tokens]
+                # Prioritize user-defined custom org terms first, then neural CRF detections
+                for cand in [*custom_mentions, *raw_mentions]:
+                    cs = cand.get("start", -1)
+                    ce = cand.get("end", -1)
+                    if cs >= 0 and ce > cs and not any(cs < ob and ce > oa for oa, ob in occupied):
+                        occupied.append((cs, ce))
+                        merged.append(cand)
+                mentions = sorted(merged, key=lambda m: (m["start"], m["end"]))
+
                 out_parts: list[str] = []
                 cur = 0
                 doc_tag = digest[:12]
@@ -1163,6 +1184,49 @@ async def route_local_restore(request: Request) -> JSONResponse:
     return JSONResponse({"restored_text": ENGINE.rehydrate_text(text, session_id=session_id, sink=sink)})
 
 
+async def route_dashboard(_request: Request) -> HTMLResponse:
+    return HTMLResponse(render_local_dashboard_html())
+
+
+async def route_local_org_status(_request: Request) -> JSONResponse:
+    pack = load_org_pack()
+    return JSONResponse({"activated": pack is not None, "pack": pack, "terms": load_org_terms()})
+
+
+async def route_local_activate(request: Request) -> JSONResponse:
+    payload = await request.json()
+    try:
+        data = await asyncio.to_thread(
+            activate_work_email,
+            str(payload.get("email") or ""),
+            str(payload.get("name") or ""),
+            str(payload.get("company") or ""),
+            str(payload.get("teamSize") or "1-5 engineers"),
+            str(payload.get("agents") or "claude, codex, antigravity, cursor"),
+            "local-enclave-8787",
+        )
+        return JSONResponse(data)
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+
+
+async def route_local_org_terms(request: Request) -> JSONResponse:
+    assert ENGINE is not None
+    payload = await request.json()
+    raw_terms = payload.get("terms") or []
+    saved = save_org_terms(raw_terms)
+    ENGINE.clear_text_cache()
+    return JSONResponse({"ok": True, "terms": saved})
+
+
+async def route_local_ciso_report(request: Request) -> Response:
+    assert ENGINE is not None
+    report = build_ciso_report_data(ENGINE)
+    if request.query_params.get("format") == "json":
+        return JSONResponse(report)
+    return HTMLResponse(render_ciso_report_html(report))
+
+
 def _safe_upstream(request: Request, default_url: str) -> str:
     override = request.headers.get("x-mist-upstream", "").strip()
     if override and (
@@ -1204,6 +1268,8 @@ async def route_catchall(request: Request) -> Response:
 
 app = Starlette(
     routes=[
+        Route("/", route_dashboard, methods=["GET"]),
+        Route("/dashboard", route_dashboard, methods=["GET"]),
         Route("/health", route_health, methods=["GET"]),
         Route("/local/audit", route_audit, methods=["GET"]),
         Route("/local/wire", route_local_wire, methods=["GET"]),
@@ -1211,6 +1277,10 @@ app = Starlette(
         Route("/local/warmup", route_local_warmup, methods=["POST"]),
         Route("/local/redact", route_local_redact, methods=["POST"]),
         Route("/local/restore", route_local_restore, methods=["POST"]),
+        Route("/local/org-status", route_local_org_status, methods=["GET"]),
+        Route("/local/activate", route_local_activate, methods=["POST"]),
+        Route("/local/org-terms", route_local_org_terms, methods=["POST"]),
+        Route("/local/ciso-report", route_local_ciso_report, methods=["GET"]),
         Route("/v1/messages", route_anthropic_messages, methods=["POST"]),
         Route("/v1/chat/completions", route_openai_chat, methods=["POST"]),
         Route("/v1/responses", route_openai_responses, methods=["POST"]),

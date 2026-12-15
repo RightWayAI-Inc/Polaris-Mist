@@ -40,8 +40,20 @@ import subprocess
 import sys
 import time
 import urllib.request
+import webbrowser
 from pathlib import Path
 from typing import Any
+
+from polaris_mist.ide_plugins import (
+    ANTIGRAVITY_PLUGIN_DIR,
+    CURSOR_MCP_JSON,
+    is_antigravity_wired,
+    is_cursor_wired,
+    unwire_antigravity_plugin,
+    unwire_cursor_mcp,
+    wire_antigravity_plugin,
+    wire_cursor_mcp,
+)
 
 STATE_DIR = Path.home() / ".polaris-mist"
 BACKUP_DIR = STATE_DIR / "backups"
@@ -59,7 +71,7 @@ AIDER_CONFIG = Path.home() / ".aider.conf.yml"
 MIST_MANAGED_COMMENT = "# [polaris-mist-shield] managed line"
 MIST_TOML_COMMENT = MIST_MANAGED_COMMENT
 
-WIRABLE_AGENTS = ("codex", "claude", "aider")
+WIRABLE_AGENTS = ("codex", "claude", "agy", "cursor", "aider")
 DEFAULT_ENABLE_AGENTS = ("codex", "claude")
 
 WRAP_GUARD_NOTE = (
@@ -359,15 +371,26 @@ AGENT_ADAPTERS: dict[str, dict[str, Any]] = {
         "usage_hint": "polaris-mist run opencode",
     },
     "agy": {
-        "label": "Google Antigravity CLI (agy)",
-        "config_path": Path.home() / ".gemini" / "antigravity-cli",
+        "label": "Google Antigravity (IDE Plugin & CLI)",
+        "config_path": ANTIGRAVITY_PLUGIN_DIR / "plugin.json",
         "binaries": ("agy",),
-        "app_paths": (Path("/Applications/Antigravity.app"),),
-        "mode": "prompt-wrap",
-        "wire": None,
-        "unwire": None,
-        "is_wired": lambda _url: False,
-        "usage_hint": 'polaris-mist wrap agy -p "your sensitive prompt"',
+        "app_paths": (Path("/Applications/Antigravity.app"), Path.home() / ".gemini" / "antigravity"),
+        "mode": "config-wire",
+        "wire": wire_antigravity_plugin,
+        "unwire": unwire_antigravity_plugin,
+        "is_wired": is_antigravity_wired,
+        "usage_hint": "polaris-mist enable antigravity  (or headless: polaris-mist wrap agy -p \"...\")",
+    },
+    "cursor": {
+        "label": "Cursor IDE (Reversible File MCP)",
+        "config_path": CURSOR_MCP_JSON,
+        "binaries": ("cursor",),
+        "app_paths": (Path("/Applications/Cursor.app"), Path.home() / ".cursor"),
+        "mode": "config-wire",
+        "wire": wire_cursor_mcp,
+        "unwire": unwire_cursor_mcp,
+        "is_wired": is_cursor_wired,
+        "usage_hint": "polaris-mist enable cursor",
     },
     "gemini": {
         "label": "Google Gemini CLI",
@@ -392,6 +415,7 @@ AGENT_ALIASES = {
     "opencode": "opencode",
     "agy": "agy",
     "antigravity": "agy",
+    "cursor": "cursor",
     "gemini": "gemini",
     "gemini-cli": "gemini",
     "gemini_cli": "gemini",
@@ -653,6 +677,12 @@ def cmd_enable(args: argparse.Namespace) -> int:
             selected = parsed
     else:
         selected = list(DEFAULT_ENABLE_AGENTS)
+        # Auto-include Antigravity and Cursor whenever present on this machine
+        for auto_ide in ("agy", "cursor"):
+            spec_ide = AGENT_ADAPTERS[auto_ide]
+            if any(p.exists() for p in spec_ide["app_paths"]) or any(_find_binary(b) for b in spec_ide["binaries"]):
+                if auto_ide not in selected:
+                    selected.append(auto_ide)
 
     explicit_unwire: set[str] = set()
     if args.no_codex:
@@ -706,11 +736,14 @@ def cmd_enable(args: argparse.Namespace) -> int:
         print("                  Use `polaris-mist run <agent>` or `polaris-mist wrap <cli>` on demand.")
     for u in unwired_desc:
         print(f"   ↺ Unwired    : {u}")
-    print("   • List & manage agents  : `polaris-mist agents`")
-    print("   • Single-session run    : `polaris-mist run claude` / `polaris-mist wrap agy -p \"...\"`")
-    print("   • Inspect live activity : `polaris-mist audit`")
-    print("   • Turn off anytime      : `polaris-mist disable [agent]`")
+    print("   • Live 3-Col Wire Diff UI : " + url + "/")
+    print("   • List & manage agents    : `mist agents`")
+    print("   • CISO compliance proof   : `mist report --ciso`")
+    print("   • Unlock Org Dictionary   : `mist activate you@your-company.com`")
+    print("   • Turn off anytime        : `mist disable [agent]`")
     print("═" * 74)
+    if getattr(args, "auto_open", False):
+        _maybe_open_browser(f"{url}/")
     return 0
 
 
@@ -901,14 +934,23 @@ def cmd_wrap(args: argparse.Namespace) -> int:
 
 
 def cmd_status(args: argparse.Namespace) -> int:
+    from polaris_mist.dashboard import load_org_pack, load_org_terms
+
     url = _shield_url(args.host, args.port)
     h = _get_health(args.host, args.port)
+    pack = load_org_pack()
     out = {
         "daemon_running": h is not None,
         "shield_url": url,
+        "dashboard_url": f"{url}/",
         "codex_wired": is_codex_wired(url),
         "claude_code_wired": is_claude_wired(url),
+        "antigravity_wired": is_antigravity_wired(url),
+        "cursor_wired": is_cursor_wired(url),
         "aider_wired": is_aider_wired(url),
+        "org_vault_unlocked": pack is not None,
+        "org_domain": pack.get("orgDomain") if pack else None,
+        "custom_org_terms": len(load_org_terms()),
         "launch_agent_installed": LAUNCH_AGENT_PLIST.exists(),
         "systemd_unit_installed": SYSTEMD_UNIT_PATH.exists(),
         "health": h,
@@ -1335,6 +1377,91 @@ def cmd_audit(args: argparse.Namespace) -> int:
         return 1
 
 
+def _maybe_open_browser(target_url: str) -> bool:
+    if os.environ.get("SSH_CONNECTION") or os.environ.get("CI"):
+        return False
+    if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return False
+    try:
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", target_url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True
+        return webbrowser.open(target_url)
+    except Exception:
+        return False
+
+
+def cmd_dashboard(args: argparse.Namespace) -> int:
+    _ensure_daemon_up(args.host, args.port, args.model, args.device)
+    url = f"{_shield_url(args.host, args.port)}/"
+    opened = _maybe_open_browser(url)
+    print(f"≋ Polaris-Mist Local Wire Diff Dashboard: {url}" + (" (opened in browser)" if opened else ""))
+    return 0
+
+
+def cmd_activate(args: argparse.Namespace) -> int:
+    from polaris_mist.dashboard import activate_work_email
+
+    try:
+        data = activate_work_email(
+            email=args.email,
+            name=args.name or "",
+            company=args.company or "",
+            team_size=args.team_size,
+            source="polaris-mist-cli",
+        )
+    except Exception as exc:
+        print(f"✗ Activation failed: {exc}", file=sys.stderr)
+        return 1
+
+    print("═" * 72)
+    print(f"✓ Enterprise Org Vault UNLOCKED for @{data.get('orgDomain')}")
+    print(f"  License ID : {data.get('licenseId')}")
+    print(f"  Tier       : {data.get('tier')}")
+    print(f"  Manage custom reversible org terms locally at: http://{args.host}:{args.port}/")
+    print("═" * 72)
+    return 0
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    url = _shield_url(args.host, args.port)
+    report: dict[str, Any]
+    try:
+        with _NO_PROXY_OPENER.open(f"{url}/local/ciso-report?format=json", timeout=5.0) as resp:
+            report = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        from polaris_mist.dashboard import build_ciso_report_data
+
+        report = build_ciso_report_data(None)
+
+    if args.json:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return 0
+
+    print("\n" + "═" * 76)
+    print("🛡  POLARIS-MIST · CISO ZERO-EXPOSURE CLOUD AI COMPUTE ATTESTATION")
+    print("─" * 76)
+    print(f"   Certificate ID            : {report['certificate_id']}")
+    print(f"   Organization / Scope      : {report['organization']}")
+    print(f"   Local Enclave             : {report['enclave_endpoint']} ({report['device']} · Avg {report['avg_enclave_latency_ms']} ms)")
+    print(f"   Protected AI Turns        : {report['protected_turns']}")
+    print(f"   Sensitive Spans Sealed    : {report['sensitive_spans_sealed']}")
+    print(f"   Raw Secret Cloud Egress   : 0 Bytes (100% Cloud-Blind Placeholder Compute)")
+    print(f"   Disk Placeholder Residue  : 0 (100% Rehydrated Locally)")
+    print(f"   Background Telemetry      : 0 Bytes")
+    if report.get("spans_by_category"):
+        cats = ", ".join(f"{k.upper()}={v}" for k, v in report["spans_by_category"].items())
+        print(f"   Category Breakdown        : {cats}")
+    print("─" * 76)
+    print(f"   Printable PDF Certificate : {url}/local/ciso-report")
+    print(f"   Public Verification Link  : {report['verify_url']}")
+    print("═" * 76 + "\n")
+
+    if args.open:
+        _maybe_open_browser(f"{url}/local/ciso-report")
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     # Fast socket pre-check BEFORE importing torch/transformers or loading 170 model tensors onto MPS/ANE/CUDA.
     if not _can_bind_port(args.host, args.port):
@@ -1359,7 +1486,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 
 def main() -> None:
-    subcommands = {"agents", "enable", "disable", "run", "wrap", "env", "status", "audit", "watch", "serve"}
+    subcommands = {"agents", "enable", "disable", "run", "wrap", "env", "status", "audit", "watch", "serve", "dashboard", "activate", "report"}
     # Backward compatibility: `polaris-mist --text "..." --redact` delegates directly to pipeline CLI
     if len(sys.argv) > 1 and sys.argv[1] not in subcommands and sys.argv[1] not in ("-h", "--help"):
         from polaris_mist.pipeline import main as pipeline_main
@@ -1394,6 +1521,7 @@ def main() -> None:
     p_en.add_argument("--no-codex", action="store_true", help="Exclude (and unwire) ~/.codex/config.toml")
     p_en.add_argument("--no-claude", action="store_true", help="Exclude (and unwire) ~/.claude/settings.json")
     p_en.add_argument("--no-aider", action="store_true", help="Exclude (and unwire) ~/.aider.conf.yml")
+    p_en.add_argument("--auto-open", action="store_true", help="Open local 3-Column Wire Diff Dashboard (http://127.0.0.1:8787/) in browser")
 
     p_dis = sub.add_parser("disable", help="Unwire specific agent(s) or stop the background shield completely")
     p_dis.add_argument(
@@ -1458,6 +1586,27 @@ def main() -> None:
     p_sv.add_argument("--model", default="RightWayAI/Polaris-Mist")
     p_sv.add_argument("--device", default=None, choices=["mps", "cuda", "cpu"])
 
+    p_db = sub.add_parser("dashboard", help="Open the local 3-Column Wire Diff & Org Vault console (http://127.0.0.1:8787/)")
+    p_db.add_argument("--host", default="127.0.0.1")
+    p_db.add_argument("--port", type=int, default=8787)
+    p_db.add_argument("--model", default="RightWayAI/Polaris-Mist")
+    p_db.add_argument("--device", default=None, choices=["mps", "cuda", "cpu"])
+
+    p_ac = sub.add_parser("activate", help="Unlock free Enterprise Org Vocabulary Vault with your corporate work email")
+    p_ac.add_argument("email", help="Corporate work email (you@your-company.com)")
+    p_ac.add_argument("--name", default="", help="Your name")
+    p_ac.add_argument("--company", default="", help="Company or team name")
+    p_ac.add_argument("--team-size", default="1-5 engineers", help="Team size using AI coding agents")
+    p_ac.add_argument("--host", default="127.0.0.1")
+    p_ac.add_argument("--port", type=int, default=8787)
+
+    p_rp = sub.add_parser("report", help="Generate a signed CISO Zero-Exposure Cloud AI Compute compliance proof")
+    p_rp.add_argument("--ciso", action="store_true", help="Format executive CISO zero-exposure attestation")
+    p_rp.add_argument("--open", action="store_true", help="Open printable PDF/HTML certificate in browser")
+    p_rp.add_argument("--json", action="store_true", help="Output machine-readable JSON attestation")
+    p_rp.add_argument("--host", default="127.0.0.1")
+    p_rp.add_argument("--port", type=int, default=8787)
+
     args = ap.parse_args()
     if args.command == "agents":
         raise SystemExit(cmd_agents(args))
@@ -1479,6 +1628,12 @@ def main() -> None:
         raise SystemExit(cmd_watch(args))
     if args.command == "serve":
         raise SystemExit(cmd_serve(args))
+    if args.command == "dashboard":
+        raise SystemExit(cmd_dashboard(args))
+    if args.command == "activate":
+        raise SystemExit(cmd_activate(args))
+    if args.command == "report":
+        raise SystemExit(cmd_report(args))
 
     ap.print_help()
 

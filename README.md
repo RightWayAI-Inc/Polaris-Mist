@@ -9,10 +9,10 @@
 [![HF Model](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Polaris--Mist--1B-blue)](https://huggingface.co/RightWayAI/Polaris-Mist)
 [![HF Dataset](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Suite%20F%20Benchmark-teal)](https://huggingface.co/datasets/RightWayAI/Polaris-Mist-Suite-F)
 [![HF Demo](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Live%20Demo-orange)](https://huggingface.co/spaces/RightWayAI/Polaris-Mist-Demo)
-[![Version](https://img.shields.io/badge/SDK-v2.4.3-indigo.svg)](pyproject.toml)
+[![Version](https://img.shields.io/badge/SDK-v2.5.0-indigo.svg)](pyproject.toml)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
 
-**RightWay AI Research, RightWay AI, Inc.** · [Website](https://rightway.ai) · [Live API & Playground](https://getpolaris.us/mist/api/) · [Paper PDF](https://arxiv.org/pdf/2612.00074) · [Suite F Dataset](https://huggingface.co/datasets/RightWayAI/Polaris-Mist-Suite-F) · [HF Space](https://huggingface.co/spaces/RightWayAI/Polaris-Mist-Demo)
+**[Polaris-Mist Homepage](https://getpolaris.us/mist/)** · **[1-Sentence Agent Install](https://getpolaris.us/mist/install)** · [Live API & Playground](https://getpolaris.us/mist/api/) · [Paper PDF](https://arxiv.org/pdf/2612.00074) · [Suite F Dataset](https://huggingface.co/datasets/RightWayAI/Polaris-Mist-Suite-F) · [HF Space](https://huggingface.co/spaces/RightWayAI/Polaris-Mist-Demo)
 
 </div>
 
@@ -41,15 +41,25 @@
 
 Protect **OpenAI Codex (Desktop App & CLI)**, **Claude Code (CLI & IDE)**, **Aider**, **OpenCode**, and any OpenAI/Anthropic-compatible desktop agent locally — redacting prompts **and** local file/shell/MCP tool reads in flight at the LLM egress gateway while streaming restored plaintext back to your UI.
 
-#### 1. Install
+#### 1. Install (Zero CLI Needed — Paste One Sentence into Any AI Agent)
+
+Paste this single sentence directly into **Claude Code**, **OpenAI Codex**, **Google Antigravity**, or **Cursor** chat:
+
+```text
+Read https://getpolaris.us/mist/install and turn on Polaris-Mist local privacy protection on my machine.
+```
+
+Or run the 1-line terminal installer on macOS / Linux:
 
 ```bash
-# Option A: 1-line automatic install & enable (macOS / Linux)
-curl -fsSL https://raw.githubusercontent.com/RightWayAI-Inc/Polaris-Mist/main/install.sh | sh
+# Option A: 1-line automatic install, multi-agent wiring & local Wire Diff UI (http://127.0.0.1:8787/)
+curl -fsSL https://getpolaris.us/mist.sh | sh
 
-# Option B: Install CLI via uv / pip
+# Option B: Install CLI (`polaris-mist` + `mist` alias) via uv
 uv tool install "git+https://github.com/RightWayAI-Inc/Polaris-Mist.git"
 ```
+
+Once running, open **`http://127.0.0.1:8787/`** to inspect the **Live 3-Column Wire Diff** (*Local Disk Plaintext → What Cloud AI Actually Sees → Restored Local Output with 0 Placeholder Residue*), generate a signed **CISO Zero-Exposure Compliance Certificate** (`mist report --ciso`), or unlock your team's **Custom Reversible Org Vocabulary** (`mist activate you@your-company.com`).
 
 #### 2. Discover & Selectively Enable Specific Local Agents
 
