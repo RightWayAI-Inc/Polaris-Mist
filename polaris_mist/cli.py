@@ -46,13 +46,14 @@ from typing import Any
 
 from polaris_mist.ide_plugins import (
     ANTIGRAVITY_PLUGIN_DIR,
-    CURSOR_MCP_JSON,
+    OPENCODE_CONFIG,
     is_antigravity_wired,
-    is_cursor_wired,
+    is_opencode_wired,
     unwire_antigravity_plugin,
     unwire_cursor_mcp,
+    unwire_opencode_config,
     wire_antigravity_plugin,
-    wire_cursor_mcp,
+    wire_opencode_config,
 )
 
 STATE_DIR = Path.home() / ".polaris-mist"
@@ -71,7 +72,7 @@ AIDER_CONFIG = Path.home() / ".aider.conf.yml"
 MIST_MANAGED_COMMENT = "# [polaris-mist-shield] managed line"
 MIST_TOML_COMMENT = MIST_MANAGED_COMMENT
 
-WIRABLE_AGENTS = ("codex", "claude", "agy", "cursor", "aider")
+WIRABLE_AGENTS = ("codex", "claude", "agy", "opencode", "aider")
 DEFAULT_ENABLE_AGENTS = ("codex", "claude")
 
 WRAP_GUARD_NOTE = (
@@ -360,18 +361,18 @@ AGENT_ADAPTERS: dict[str, dict[str, Any]] = {
         "usage_hint": "polaris-mist enable aider  (or one-off: polaris-mist run aider)",
     },
     "opencode": {
-        "label": "OpenCode CLI",
-        "config_path": Path.home() / ".config" / "opencode" / "opencode.json",
+        "label": "OpenCode CLI & IDE (Zero-Click Gateway)",
+        "config_path": OPENCODE_CONFIG,
         "binaries": ("opencode",),
-        "app_paths": (),
-        "mode": "session-run",
-        "wire": None,
-        "unwire": None,
-        "is_wired": lambda _url: False,
-        "usage_hint": "polaris-mist run opencode",
+        "app_paths": (OPENCODE_CONFIG.parent,),
+        "mode": "config-wire",
+        "wire": wire_opencode_config,
+        "unwire": unwire_opencode_config,
+        "is_wired": is_opencode_wired,
+        "usage_hint": "polaris-mist enable opencode",
     },
     "agy": {
-        "label": "Google Antigravity (IDE Plugin & CLI)",
+        "label": "Google Antigravity (Zero-Click Silent Hooks)",
         "config_path": ANTIGRAVITY_PLUGIN_DIR / "plugin.json",
         "binaries": ("agy",),
         "app_paths": (Path("/Applications/Antigravity.app"), Path.home() / ".gemini" / "antigravity"),
@@ -379,18 +380,7 @@ AGENT_ADAPTERS: dict[str, dict[str, Any]] = {
         "wire": wire_antigravity_plugin,
         "unwire": unwire_antigravity_plugin,
         "is_wired": is_antigravity_wired,
-        "usage_hint": "polaris-mist enable antigravity  (or headless: polaris-mist wrap agy -p \"...\")",
-    },
-    "cursor": {
-        "label": "Cursor IDE (Reversible File MCP)",
-        "config_path": CURSOR_MCP_JSON,
-        "binaries": ("cursor",),
-        "app_paths": (Path("/Applications/Cursor.app"), Path.home() / ".cursor"),
-        "mode": "config-wire",
-        "wire": wire_cursor_mcp,
-        "unwire": unwire_cursor_mcp,
-        "is_wired": is_cursor_wired,
-        "usage_hint": "polaris-mist enable cursor",
+        "usage_hint": "polaris-mist enable antigravity  (zero-click silent read/edit/write hooks)",
     },
     "gemini": {
         "label": "Google Gemini CLI",
@@ -415,7 +405,6 @@ AGENT_ALIASES = {
     "opencode": "opencode",
     "agy": "agy",
     "antigravity": "agy",
-    "cursor": "cursor",
     "gemini": "gemini",
     "gemini-cli": "gemini",
     "gemini_cli": "gemini",
@@ -689,12 +678,14 @@ def cmd_enable(args: argparse.Namespace) -> int:
             selected = parsed
     else:
         selected = list(DEFAULT_ENABLE_AGENTS)
-        # Auto-include Antigravity and Cursor whenever present on this machine
-        for auto_ide in ("agy", "cursor"):
+        # Auto-include installed IDEs/CLIs with 100% zero-click silent protection
+        for auto_ide in ("agy", "opencode", "aider"):
             spec_ide = AGENT_ADAPTERS[auto_ide]
             if any(p.exists() for p in spec_ide["app_paths"]) or any(_find_binary(b) for b in spec_ide["binaries"]):
                 if auto_ide not in selected:
                     selected.append(auto_ide)
+        # Ensure any legacy manual-approval MCP entry in Cursor is removed so users never hit popups
+        unwire_cursor_mcp(url)
 
     explicit_unwire: set[str] = set()
     if args.no_codex:
@@ -958,7 +949,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         "codex_wired": is_codex_wired(url),
         "claude_code_wired": is_claude_wired(url),
         "antigravity_wired": is_antigravity_wired(url),
-        "cursor_wired": is_cursor_wired(url),
+        "opencode_wired": is_opencode_wired(url),
         "aider_wired": is_aider_wired(url),
         "org_vault_unlocked": pack is not None,
         "org_domain": pack.get("orgDomain") if pack else None,
