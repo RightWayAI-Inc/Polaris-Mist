@@ -210,35 +210,127 @@ class PolarisMistPipeline:
             recommended_beta_cl=rec_bcl,
         )
 
+    @torch.inference_mode()
+    def encode_cognitive_features(
+        self,
+        token_ids: list[int],
+        prefix_override_ids: list[int] | None = None,
+        residual_weight: torch.Tensor | None = None,
+        max_window_tokens: int = 3968,
+        stride_overlap: int = 512,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Encode single document into (emissions [L, 49], unit_hidden [L, D]) with dynamic RABE prefix & neural residual head."""
+        active_prefix = prefix_override_ids if prefix_override_ids is not None else self.prefix_ids
+        active_prefix_len = len(active_prefix)
+        eff_window = max(512, min(max_window_tokens, 4096 - active_prefix_len - 16))
+        n_tok = len(token_ids)
+        hidden_dim = int(getattr(self.model, "hidden_size", self.model.classifier.in_features))
+        if n_tok == 0:
+            return (
+                torch.empty((0, NUM_TAGS), dtype=torch.float32, device=self.device),
+                torch.empty((0, hidden_dim), dtype=torch.float32, device=self.device),
+            )
+
+        if n_tok <= eff_window:
+            raw_len = active_prefix_len + n_tok
+            # Pad to 64-token bucket to prevent Apple Silicon MPS Metal JIT shader recompilation!
+            bucket_len = ((raw_len + 63) // 64) * 64
+            pad_n = bucket_len - raw_len
+            in_ids = torch.tensor(
+                [active_prefix + token_ids + [self.pad_id] * pad_n],
+                dtype=torch.long,
+                device=self.device,
+            )
+            amask = torch.tensor(
+                [[1] * raw_len + [0] * pad_n],
+                dtype=torch.long,
+                device=self.device,
+            )
+            dmask = torch.tensor(
+                [[True] * n_tok + [False] * pad_n],
+                dtype=torch.bool,
+                device=self.device,
+            )
+            out = self.model(
+                input_ids=in_ids,
+                attention_mask=amask,
+                doc_start_idx=active_prefix_len,
+                doc_mask=dmask,
+                tags=None,
+                residual_weight=residual_weight,
+                return_normed_hidden=True,
+            )
+            return out["emissions"][0, :n_tok, :], out["normed_hidden"][0, :n_tok, :]
+
+        full_e = torch.empty((n_tok, NUM_TAGS), dtype=torch.float32, device=self.device)
+        full_h = torch.empty((n_tok, hidden_dim), dtype=torch.float32, device=self.device)
+        step = max(256, eff_window - stride_overlap)
+        half_ov = stride_overlap // 2
+        windows: list[tuple[int, int]] = []
+        st = 0
+        while st < n_tok:
+            en = min(n_tok, st + eff_window)
+            windows.append((st, en))
+            if en >= n_tok:
+                break
+            st += step
+
+        for w_idx, (st_w, en_w) in enumerate(windows):
+            sub = token_ids[st_w:en_w]
+            nd = len(sub)
+            in_ids = torch.tensor([active_prefix + sub], dtype=torch.long, device=self.device)
+            amask = torch.ones((1, active_prefix_len + nd), dtype=torch.long, device=self.device)
+            dmask = torch.ones((1, nd), dtype=torch.bool, device=self.device)
+            out = self.model(
+                input_ids=in_ids,
+                attention_mask=amask,
+                doc_start_idx=active_prefix_len,
+                doc_mask=dmask,
+                tags=None,
+                residual_weight=residual_weight,
+                return_normed_hidden=True,
+            )
+            c_lo = 0 if w_idx == 0 else half_ov
+            c_hi = nd if w_idx == len(windows) - 1 else max(c_lo + 1, nd - half_ov)
+            full_e[st_w + c_lo : st_w + c_hi, :] = out["emissions"][0, c_lo:c_hi, :]
+            full_h[st_w + c_lo : st_w + c_hi, :] = out["normed_hidden"][0, c_lo:c_hi, :]
+        return full_e, full_h
+
     def _encode_stitched_emissions(
         self,
         token_seqs: list[list[int]],
         batch_size: int = 8,
         max_window_tokens: int = 3968,
         stride_overlap: int = 512,
+        prefix_override_ids: list[int] | None = None,
     ) -> list[torch.Tensor]:
         """Compute full-document FP32 emissions [L_doc, 49], stitching overlapping 4K windows for long docs."""
+        active_prefix = prefix_override_ids if prefix_override_ids is not None else self.prefix_ids
+        active_prefix_len = len(active_prefix)
+        eff_window = max(512, min(max_window_tokens, 4096 - active_prefix_len - 16))
         n_docs = len(token_seqs)
         doc_em: list[torch.Tensor | None] = [None] * n_docs
-        short_idxs = [i for i, ids in enumerate(token_seqs) if 0 < len(ids) <= max_window_tokens]
-        long_idxs = [i for i, ids in enumerate(token_seqs) if len(ids) > max_window_tokens]
+        short_idxs = [i for i, ids in enumerate(token_seqs) if 0 < len(ids) <= eff_window]
+        long_idxs = [i for i, ids in enumerate(token_seqs) if len(ids) > eff_window]
 
         short_idxs.sort(key=lambda i: len(token_seqs[i]))
         for b0 in range(0, len(short_idxs), batch_size):
             b_idx = short_idxs[b0 : b0 + batch_size]
-            max_doc = max(len(token_seqs[i]) for i in b_idx)
+            raw_max = active_prefix_len + max(len(token_seqs[i]) for i in b_idx)
+            bucket_total = ((raw_max + 63) // 64) * 64
+            max_doc = bucket_total - active_prefix_len
             in_ids, amask, dmask = [], [], []
             for i in b_idx:
                 seq = token_seqs[i]
                 nd = len(seq)
                 pad_n = max_doc - nd
-                in_ids.append(self.prefix_ids + seq + [self.pad_id] * pad_n)
-                amask.append([1] * (self.prefix_len + nd) + [0] * pad_n)
+                in_ids.append(active_prefix + seq + [self.pad_id] * pad_n)
+                amask.append([1] * (active_prefix_len + nd) + [0] * pad_n)
                 dmask.append([1] * nd + [0] * pad_n)
             out = self.model(
                 input_ids=torch.tensor(in_ids, dtype=torch.long, device=self.device),
                 attention_mask=torch.tensor(amask, dtype=torch.long, device=self.device),
-                doc_start_idx=self.prefix_len,
+                doc_start_idx=active_prefix_len,
                 doc_mask=torch.tensor(dmask, dtype=torch.bool, device=self.device),
                 tags=None,
             )
@@ -246,7 +338,7 @@ class PolarisMistPipeline:
             for k, doc_i in enumerate(b_idx):
                 doc_em[doc_i] = em_batch[k, : len(token_seqs[doc_i]), :]
 
-        step = max(256, max_window_tokens - stride_overlap)
+        step = max(256, eff_window - stride_overlap)
         half_ov = stride_overlap // 2
         for doc_i in long_idxs:
             seq = token_seqs[doc_i]
@@ -255,7 +347,7 @@ class PolarisMistPipeline:
             windows: list[tuple[int, int]] = []
             st = 0
             while st < n_tok:
-                en = min(n_tok, st + max_window_tokens)
+                en = min(n_tok, st + eff_window)
                 windows.append((st, en))
                 if en >= n_tok:
                     break
@@ -269,13 +361,13 @@ class PolarisMistPipeline:
                     sub = seq[st_w:en_w]
                     nd = len(sub)
                     pad_n = max_w - nd
-                    in_ids.append(self.prefix_ids + sub + [self.pad_id] * pad_n)
-                    amask.append([1] * (self.prefix_len + nd) + [0] * pad_n)
+                    in_ids.append(active_prefix + sub + [self.pad_id] * pad_n)
+                    amask.append([1] * (active_prefix_len + nd) + [0] * pad_n)
                     dmask.append([1] * nd + [0] * pad_n)
                 out = self.model(
                     input_ids=torch.tensor(in_ids, dtype=torch.long, device=self.device),
                     attention_mask=torch.tensor(amask, dtype=torch.long, device=self.device),
-                    doc_start_idx=self.prefix_len,
+                    doc_start_idx=active_prefix_len,
                     doc_mask=torch.tensor(dmask, dtype=torch.bool, device=self.device),
                     tags=None,
                 )

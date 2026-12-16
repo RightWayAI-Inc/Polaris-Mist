@@ -1025,10 +1025,10 @@ def render_local_dashboard_html() -> str:
     </section>
 
     <section id="top-org-bar" style="margin-bottom:22px;padding:16px 20px;border-radius:12px;background:linear-gradient(135deg,#eef2ff,#f7f7f2);border:1px solid #cfd9ff;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;">
-      <div style="max-width:600px;">
-        <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--cobalt);">Free Enterprise Shield · 6-Digit Work Email Verification</div>
+      <div style="max-width:620px;">
+        <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--cobalt);">500B-Grade Cognitive Enclave v2.6 · Free Work-Email Unlock</div>
         <div style="font-size:14px;color:var(--ink);margin-top:3px;" id="top-org-text">
-          Verify your <code>@company.com</code> work email to unlock <strong>Anti-Ban Cross-Border Org/Region Fingerprint Shield</strong>, <strong>Custom Reversible Org Vocabulary</strong>, and <strong>Signed CISO Certificate</strong>.
+          Verify your <code>@company.com</code> work email to unlock <strong>Workspace Cross-File Semantic Graph &amp; Blind-500B RSI Self-Calibration</strong>, <strong>Anti-Ban Cross-Border Fingerprint Shield</strong>, and <strong>Signed CISO Certificate</strong>.
         </div>
       </div>
       <div id="top-org-controls" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -1056,10 +1056,11 @@ def render_local_dashboard_html() -> str:
       <div class="preset-bar">
         <div class="tab-group">
           <button class="tab-btn active" type="button" onclick="loadPreset('settlement', this)">Settlement Config</button>
+          <button class="tab-btn" type="button" onclick="loadPreset('cognitive', this)">500B Cognitive AST Dataflow</button>
           <button class="tab-btn" type="button" onclick="loadPreset('erp', this)">ERP Credit Ledger</button>
           <button class="tab-btn" type="button" onclick="loadPreset('firmware', this)">Embedded COS + Shell</button>
         </div>
-        <span class="eyebrow">Edit left input to inspect live cloud payload</span>
+        <span class="eyebrow" id="cog-pill">RABE + Whitened Manifold + AST Dataflow + Blind-500B RSI Active</span>
       </div>
 
       <div class="wire-grid">
@@ -1194,6 +1195,20 @@ def build_wire(amount_usd: float) -> dict:
         '',
         'curl --proto "=https" --tlsv1.2 --retry 3 "$FW_URL" | sha256sum -c -',
       ].join('\\n'),
+      cognitive: [
+        '# Multi-hop AST Dataflow + Codename Propagation + Zero-FP ML Code',
+        '# Project Codename: Kestrel (confidential M&A walk-away envelope)',
+        'import torch.nn as nn',
+        '',
+        'def compute_bid_envelope(dropout: float = 0.1, eps: float = 1e-8):',
+        '    raw_cap = 148_500_000',
+        '    haircut = 0.965',
+        '    eff_cap = raw_cap * haircut',
+        '    deal_book = {}',
+        '    deal_book["walk_away"] = eff_cap',
+        '    kestrelReserveBps = 418',
+        '    return deal_book, kestrelReserveBps, dropout, eps',
+      ].join('\\n'),
     };
 
     function loadPreset(key, btn) {
@@ -1242,6 +1257,16 @@ def build_wire(amount_usd: float) -> dict:
         const h = await (await fetch('/health')).json();
         document.getElementById('k-device').textContent = String(h.device || 'LOCAL').toUpperCase();
         document.getElementById('k-spans').textContent = h.total_spans_redacted ?? 0;
+        if (h.cognitive && document.getElementById('cog-pill')) {
+          const cg = h.cognitive;
+          const rsiP = (cg.blind_500b_rsi || {}).manifold_prototypes || 0;
+          const rsiD = (cg.blind_500b_rsi || {}).distilled_positives || 0;
+          document.getElementById('cog-pill').textContent =
+            '500B Cognitive Engine · RABE: ' + (cg.rabe_injections || 0) +
+            ' · Manifold Protos: ' + rsiP +
+            ' · AST Dataflow: ' + (cg.ast_dataflow_seals || 0) +
+            ' · Blind-RSI Distilled: ' + rsiD;
+        }
 
         const org = await (await fetch('/local/org-status')).json();
         if (org.activated && org.pack) {

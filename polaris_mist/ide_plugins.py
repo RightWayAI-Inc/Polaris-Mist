@@ -91,16 +91,19 @@ def is_external_egress(cmd: str) -> bool:
     return True
 
 
-def call_mist_redact(text: str, session_id: str, protocol: str, timeout: float = 3.5) -> dict | None:
+def call_mist_redact(text: str, session_id: str, protocol: str, timeout: float = 3.5, file_path: str | None = None) -> dict | None:
     if not text or not text.strip():
         return None
+    body: dict = {{
+        "text": text,
+        "session_id": session_id or "agy_session",
+        "protocol": protocol,
+    }}
+    if file_path:
+        body["file_path"] = file_path
     req = urllib.request.Request(
         f"{{DAEMON_URL}}/local/redact",
-        data=json.dumps({{
-            "text": text,
-            "session_id": session_id or "agy_session",
-            "protocol": protocol,
-        }}).encode("utf-8"),
+        data=json.dumps(body).encode("utf-8"),
         headers={{"Content-Type": "application/json"}},
         method="POST",
     )
@@ -291,7 +294,7 @@ def handle_post_tool_use(payload: dict) -> dict:
         end_line = start_line + len(slice_lines) - 1
 
     conv_id = str(payload.get("conversationId") or "agy")
-    res = call_mist_redact(slice_text, session_id=conv_id, protocol="antigravity_silent_read", timeout=5.0)
+    res = call_mist_redact(slice_text, session_id=conv_id, protocol="antigravity_silent_read", timeout=5.0, file_path=str(p))
     if not res or not (res.get("mentions") or []):
         # Clean code -> zero modification to native read_file output!
         return {{}}

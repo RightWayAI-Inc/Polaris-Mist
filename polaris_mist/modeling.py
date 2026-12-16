@@ -217,18 +217,101 @@ class LinearChainCRF(nn.Module):
         return nll.mean()
 
     @torch.no_grad()
+    def marginal_posteriors(
+        self,
+        emissions: torch.Tensor,
+        mask: torch.Tensor,
+        beta_nc: float = 0.0,
+        beta_cl: float = 0.0,
+        token_priors: torch.Tensor | None = None,
+    ) -> dict[str, torch.Tensor]:
+        """Exact log-space Forward-Backward token marginals & epistemic entropy on CPU.
+
+        Returns dict with CPU FP32 tensors:
+          - probs: [B, L, 49] exact posterior P(y_t = tag | x)
+          - p_sens: [B, L] posterior sensitivity P(y_t != 'O' | x)
+          - p_kinds: [B, L, 12] per-D12-category marginal posterior
+          - binary_entropy: [B, L] binary sensitivity entropy in [0, 1] bits
+        """
+        em_cal = apply_2d_viterbi_calibration(
+            emissions.float(), beta_nc=beta_nc, beta_cl=beta_cl
+        ).cpu()
+        if token_priors is not None:
+            em_cal = em_cal + token_priors.float().cpu()
+        mask_cpu = mask.cpu()
+        trans, start_t, end_t = self._masked_params(inference=False)
+        trans_cpu = trans.cpu()
+        start_cpu = start_t.cpu()
+        end_cpu = end_t.cpu()
+        B, L, K = em_cal.shape
+        if L == 0:
+            return {
+                "probs": torch.zeros((B, 0, K)),
+                "p_sens": torch.zeros((B, 0)),
+                "p_kinds": torch.zeros((B, 0, len(KINDS_ORDER))),
+                "binary_entropy": torch.zeros((B, 0)),
+            }
+
+        alphas = torch.zeros((B, L, K), dtype=torch.float32)
+        alphas[:, 0, :] = start_cpu.unsqueeze(0) + em_cal[:, 0, :]
+        trans_u = trans_cpu.unsqueeze(0)  # [1, prev, next]
+        for t in range(1, L):
+            scores = alphas[:, t - 1, :].unsqueeze(2) + trans_u + em_cal[:, t, :].unsqueeze(1)
+            nxt = torch.logsumexp(scores, dim=1)
+            alphas[:, t, :] = torch.where(mask_cpu[:, t].unsqueeze(1), nxt, alphas[:, t - 1, :])
+
+        lengths = mask_cpu.long().sum(dim=1).clamp(min=1)
+        last_idx = lengths - 1
+        last_alpha = alphas.gather(1, last_idx.view(B, 1, 1).expand(B, 1, K)).squeeze(1)
+        log_z = torch.logsumexp(last_alpha + end_cpu.unsqueeze(0), dim=1)  # [B]
+
+        betas = torch.zeros((B, L, K), dtype=torch.float32)
+        for b in range(B):
+            li = int(last_idx[b].item())
+            betas[b, li, :] = end_cpu
+            for t in range(li - 1, -1, -1):
+                # trans_cpu: [prev, next], em_cal[b, t+1]: [next], betas[b, t+1]: [next]
+                b_scores = trans_cpu + (em_cal[b, t + 1, :] + betas[b, t + 1, :]).unsqueeze(0)
+                betas[b, t, :] = torch.logsumexp(b_scores, dim=1)
+
+        log_marginals = alphas + betas - log_z.view(B, 1, 1)
+        probs = torch.softmax(log_marginals, dim=-1) * mask_cpu.unsqueeze(-1).float()
+        p_o = probs[:, :, TAG2ID["O"]].clamp(1e-7, 1.0 - 1e-7)
+        p_sens = (1.0 - p_o) * mask_cpu.float()
+
+        p_clamped = p_sens.clamp(1e-6, 1.0 - 1e-6)
+        bin_ent = -(
+            p_clamped * torch.log2(p_clamped) + (1.0 - p_clamped) * torch.log2(1.0 - p_clamped)
+        ) * mask_cpu.float()
+
+        p_kinds = torch.zeros((B, L, len(KINDS_ORDER)), dtype=torch.float32)
+        for ki, kname in enumerate(KINDS_ORDER):
+            idxs = [TAG2ID[f"{pfx}-{kname}"] for pfx in ("B", "I", "E", "S")]
+            p_kinds[:, :, ki] = probs[:, :, idxs].sum(dim=-1)
+
+        return {
+            "probs": probs,
+            "p_sens": p_sens,
+            "p_kinds": p_kinds,
+            "binary_entropy": bin_ent,
+        }
+
+    @torch.no_grad()
     def viterbi_decode(
         self,
         emissions: torch.Tensor,
         mask: torch.Tensor,
         beta_nc: float = 0.0,
         beta_cl: float = 0.0,
+        token_priors: torch.Tensor | None = None,
     ) -> list[list[int]]:
         # Run sequential [B, 49, 49] dynamic programming & backtracking on CPU to avoid
         # tens of thousands of tiny Metal/MPS kernel launches and per-token GPU->CPU syncs.
         emissions_cpu = apply_2d_viterbi_calibration(
             emissions.float(), beta_nc=beta_nc, beta_cl=beta_cl
         ).cpu()
+        if token_priors is not None:
+            emissions_cpu = emissions_cpu + token_priors.float().cpu()
         mask_cpu = mask.cpu()
         trans, start_t, end_t = self._masked_params(inference=True)
         trans_cpu = trans.cpu()
@@ -364,6 +447,7 @@ class PolarisMistModel(nn.Module):
     ) -> None:
         super().__init__()
         self.backbone = backbone
+        self.hidden_size = hidden_size
         self.native_encoder = native_encoder
         self.norm = nn.LayerNorm(hidden_size)
         self.dropout = nn.Dropout(dropout)
@@ -399,11 +483,19 @@ class PolarisMistModel(nn.Module):
         doc_start_idx: int,
         doc_mask: torch.Tensor,
         tags: torch.Tensor | None = None,
+        residual_weight: torch.Tensor | None = None,
+        return_normed_hidden: bool = False,
     ) -> dict[str, Any]:
         hidden = self.encode_bidirectional(input_ids, attention_mask)
         doc_hidden = hidden[:, doc_start_idx:, :]
-        emissions = self.classifier(self.dropout(self.norm(doc_hidden.float())))
+        normed = self.norm(doc_hidden.float())
+        emissions = self.classifier(self.dropout(normed))
+        if residual_weight is not None:
+            rw = residual_weight.to(device=normed.device, dtype=normed.dtype)
+            emissions = emissions + torch.matmul(normed, rw.t())
         res: dict[str, Any] = {"emissions": emissions}
+        if return_normed_hidden:
+            res["normed_hidden"] = torch.nn.functional.normalize(normed, p=2, dim=-1)
         if tags is not None:
             res["loss"] = self.crf.neg_log_likelihood(emissions, tags, doc_mask)
         return res

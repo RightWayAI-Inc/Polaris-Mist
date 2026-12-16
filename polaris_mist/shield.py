@@ -31,6 +31,7 @@ from starlette.routing import Route
 import uvicorn
 import zstandard as zstd
 
+from polaris_mist.cognitive import PolarisMistCognitiveEngine
 from polaris_mist.dashboard import (
     activate_work_email,
     build_ciso_report_data,
@@ -103,10 +104,12 @@ class StreamingPlaceholderRehydrator:
         gateway: PolarisReversibleGateway,
         sink: str = "INTERNAL_AUTHORIZED",
         json_escaped: bool = False,
+        on_token_restored: Any = None,
     ) -> None:
         self.gateway = gateway
         self.sink = sink
         self.json_escaped = json_escaped
+        self.on_token_restored = on_token_restored
         self.buf = ""
         self.restored_count = 0
 
@@ -114,6 +117,11 @@ class StreamingPlaceholderRehydrator:
         restored = self.gateway.rehydrate(token_str, sink=self.sink)
         if restored != token_str:
             self.restored_count += 1
+            if self.on_token_restored is not None:
+                try:
+                    self.on_token_restored(token_str)
+                except Exception:
+                    pass
             if self.json_escaped:
                 return json.dumps(restored, ensure_ascii=False)[1:-1]
         return restored
@@ -181,6 +189,12 @@ class MistShieldEngine:
         if device == "mps":
             torch.mps.synchronize()
         self.load_s = round(time.perf_counter() - t0, 2)
+
+        self.cognitive = PolarisMistCognitiveEngine(self.pipe)
+        for _w_bucket in (16, 48, 96, 192):
+            _ = self.pipe.detect("warmup " * _w_bucket, sanitize_unicode=False)
+        if device == "mps":
+            torch.mps.synchronize()
 
         self._gpu_lock = threading.Lock()
         self._cache_lock = threading.Lock()
@@ -274,12 +288,13 @@ class MistShieldEngine:
         self,
         text: str,
         session_id: str = "default",
+        file_path: str | None = None,
     ) -> tuple[str, list[dict[str, Any]], bool]:
         if not text or not text.strip() or text.strip() == GUARD_NOTE.strip():
             return text, [], True
 
         self.last_active_ts = time.time()
-        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        digest = hashlib.sha256(f"{file_path or ''}\x00{text}".encode("utf-8")).hexdigest()
         key = (session_id, digest)
         with self._cache_lock:
             cached = self._text_cache.get(key)
@@ -302,58 +317,74 @@ class MistShieldEngine:
             if self.device == "mps":
                 torch.mps.synchronize()
             self._last_gpu_touch_ts = time.time()
-            if not auth_tokens and not custom_terms:
-                env = self.pipe.pseudonymize(text, gateway=gw, doc_id=digest[:12])
-                sanitized = env["pseudonymized_text"]
-                mentions = env["mentions"]
-            else:
-                raw_mentions = self.pipe.detect(
-                    text,
-                    include_char_offsets=True,
-                    sanitize_unicode=True,
-                    use_recommended_calibration=True,
-                )
-                custom_mentions = find_custom_org_mentions(text, custom_terms) if custom_terms else []
-                merged: list[dict[str, Any]] = []
-                occupied: list[tuple[int, int]] = [(ta, tb) for ta, tb, _ in auth_tokens]
-                # Prioritize user-defined custom org terms first, then neural CRF detections
-                for cand in [*custom_mentions, *raw_mentions]:
-                    cs = cand.get("start", -1)
-                    ce = cand.get("end", -1)
-                    if cs >= 0 and ce > cs and not any(cs < ob and ce > oa for oa, ob in occupied):
-                        occupied.append((cs, ce))
-                        merged.append(cand)
-                mentions = sorted(merged, key=lambda m: (m["start"], m["end"]))
 
-                out_parts: list[str] = []
-                cur = 0
-                doc_tag = digest[:12]
-                for ta, tb, phi in auth_tokens:
-                    if ta > cur:
-                        seg = text[cur:ta]
-                        seg_spans = [
-                            (m["start"] - cur, m["end"] - cur, m["kind"])
-                            for m in mentions
-                            if m["start"] >= cur and m["end"] <= ta
-                        ]
-                        out_parts.append(gw.pseudonymize(seg, seg_spans, doc_id=doc_tag))
-                    out_parts.append(phi)
-                    cur = tb
-                if cur < len(text):
-                    seg = text[cur:]
+            raw_mentions, cog_meta = self.cognitive.detect_cognitive(
+                text,
+                session_id=session_id,
+                file_path=file_path,
+                enable_entropy_hedging=True,
+            )
+            custom_mentions = find_custom_org_mentions(text, custom_terms)
+            merged: list[dict[str, Any]] = []
+            occupied: list[tuple[int, int]] = [(ta, tb) for ta, tb, _ in auth_tokens]
+            for cand in [*custom_mentions, *raw_mentions]:
+                cs = cand.get("start", -1)
+                ce = cand.get("end", -1)
+                if cs >= 0 and ce > cs and not any(cs < ob and ce > oa for oa, ob in occupied):
+                    occupied.append((cs, ce))
+                    merged.append(cand)
+            mentions_with_vecs = sorted(merged, key=lambda m: (m["start"], m["end"]))
+
+            out_parts: list[str] = []
+            cur = 0
+            doc_tag = digest[:12]
+            for ta, tb, phi in auth_tokens:
+                if ta > cur:
+                    seg = text[cur:ta]
                     seg_spans = [
                         (m["start"] - cur, m["end"] - cur, m["kind"])
-                        for m in mentions
-                        if m["start"] >= cur and m["end"] <= len(text)
+                        for m in mentions_with_vecs
+                        if m["start"] >= cur and m["end"] <= ta
                     ]
                     out_parts.append(gw.pseudonymize(seg, seg_spans, doc_id=doc_tag))
-                sanitized = "".join(out_parts)
+                out_parts.append(phi)
+                cur = tb
+            if cur < len(text):
+                seg = text[cur:]
+                seg_spans = [
+                    (m["start"] - cur, m["end"] - cur, m["kind"])
+                    for m in mentions_with_vecs
+                    if m["start"] >= cur and m["end"] <= len(text)
+                ]
+                out_parts.append(gw.pseudonymize(seg, seg_spans, doc_id=doc_tag))
+            sanitized = "".join(out_parts)
+
+            # Register each outbound placeholder hypothesis in the Blind-500B RSI Engine
+            mentions: list[dict[str, Any]] = []
+            for m_item in mentions_with_vecs:
+                m_clean = dict(m_item)
+                vec_z = m_clean.pop("_vec", None)
+                # Compute deterministic session HMAC placeholder matching gateway.pseudonymize
+                try:
+                    phi_tok = gw.pseudonymize(m_clean["quote"], [(0, len(m_clean["quote"]), m_clean["kind"])], doc_id=doc_tag)
+                    self.cognitive.rsi.record_outbound_hypothesis(
+                        session_id=session_id,
+                        placeholder=phi_tok,
+                        surface=m_clean["quote"],
+                        kind=m_clean["kind"],
+                        hedged=bool(m_clean.get("hedged", False)),
+                        centered_vec=vec_z,
+                    )
+                except Exception:
+                    pass
+                mentions.append(m_clean)
+
             if self.device == "mps":
                 torch.mps.synchronize()
 
         with self._cache_lock:
             self._text_cache[key] = (sanitized, mentions)
-            san_digest = hashlib.sha256(sanitized.encode("utf-8")).hexdigest()
+            san_digest = hashlib.sha256(f"{file_path or ''}\x00{sanitized}".encode("utf-8")).hexdigest()
             self._text_cache[(session_id, san_digest)] = (sanitized, [])
             while len(self._text_cache) > self._max_text_cache:
                 self._text_cache.popitem(last=False)
@@ -363,6 +394,11 @@ class MistShieldEngine:
     def rehydrate_text(self, text: str, session_id: str = "default", sink: str = "INTERNAL_AUTHORIZED") -> str:
         if not text or ("[" not in text and "\uff3b" not in text):
             return text
+        if sink == "INTERNAL_AUTHORIZED":
+            try:
+                self.cognitive.rsi.observe_500b_blind_trajectory(session_id, text)
+            except Exception:
+                pass
         return self.get_gateway(session_id).rehydrate(text, sink=sink)
 
     def rehydrate_obj(self, obj: Any, session_id: str = "default", sink: str = "INTERNAL_AUTHORIZED") -> Any:
@@ -786,7 +822,16 @@ async def rehydrate_sse_stream(
     def _get_reh(channel: str, json_escaped: bool = False) -> StreamingPlaceholderRehydrator:
         r = rehydrators.get(channel)
         if r is None:
-            r = StreamingPlaceholderRehydrator(gw, sink=sink, json_escaped=json_escaped)
+            r = StreamingPlaceholderRehydrator(
+                gw,
+                sink=sink,
+                json_escaped=json_escaped,
+                on_token_restored=(
+                    (lambda tok: engine.cognitive.rsi.observe_500b_blind_trajectory(session_id, tok))
+                    if sink == "INTERNAL_AUTHORIZED"
+                    else None
+                ),
+            )
             rehydrators[channel] = r
         return r
 
@@ -1056,6 +1101,7 @@ async def route_health(_request: Request) -> JSONResponse:
             "active_sessions": len(ENGINE._sessions),
             "cached_blocks": len(ENGINE._text_cache),
             "total_spans_redacted": ENGINE.total_spans_redacted,
+            "cognitive": ENGINE.cognitive.status_summary(),
         }
     )
 
@@ -1122,8 +1168,9 @@ async def route_local_redact(request: Request) -> JSONResponse:
     text = payload.get("text", "")
     session_id = payload.get("session_id", "local_cli")
     protocol = payload.get("protocol", "local_wrap")
+    file_path = payload.get("file_path") or None
     t0 = time.perf_counter()
-    sanitized, mentions, hit = await asyncio.to_thread(ENGINE.sanitize_text, text, session_id)
+    sanitized, mentions, hit = await asyncio.to_thread(ENGINE.sanitize_text, text, session_id, file_path)
     dt_ms = round((time.perf_counter() - t0) * 1000.0, 1)
     zero_leak = True if hit else _verify_block_zero_leak(text, sanitized, mentions)
     ts_now = round(time.time(), 2)
