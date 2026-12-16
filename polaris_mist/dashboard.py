@@ -1026,7 +1026,7 @@ def render_local_dashboard_html() -> str:
 
     <section id="top-org-bar" style="margin-bottom:22px;padding:16px 20px;border-radius:12px;background:linear-gradient(135deg,#eef2ff,#f7f7f2);border:1px solid #cfd9ff;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;">
       <div style="max-width:620px;">
-        <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--cobalt);">500B-Grade ZK-IFE Cognitive Enclave v3.0 · Free Work-Email Unlock</div>
+        <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--cobalt);">PG-ZK-RSI v4.0 · Proof-Gated Neural Fast-Weight Enclave · Free Work-Email Unlock</div>
         <div style="font-size:14px;color:var(--ink);margin-top:3px;" id="top-org-text">
           Verify your <code>@company.com</code> work email to unlock <strong>Workspace Cross-File Semantic Graph &amp; Blind-500B RSI Self-Calibration</strong>, <strong>Anti-Ban Cross-Border Fingerprint Shield</strong>, and <strong>Signed CISO Certificate</strong>.
         </div>
@@ -1058,7 +1058,7 @@ def render_local_dashboard_html() -> str:
           <button class="tab-btn active" type="button" onclick="loadPreset('settlement', this)">Settlement Config</button>
           <button class="tab-btn" type="button" onclick="loadPreset('cognitive', this)">v3.0 ZK-IFE Typed AST Dataflow</button>
           <button class="tab-btn" type="button" onclick="loadPreset('erp', this)">ERP Credit Ledger</button>
-          <button class="tab-btn" type="button" onclick="loadPreset('firmware', this)">Embedded COS + Shell</button>
+          <button class="tab-btn" type="button" onclick="loadPreset('firmware', this)">Embedded S3 + Shell</button>
         </div>
         <span class="eyebrow" id="cog-pill">ZK-IFE v3.0 · Compiler-AST + Kolmogorov K_num + Mahalanobis Manifold + Typed Tokens</span>
       </div>
@@ -1072,7 +1072,7 @@ def render_local_dashboard_html() -> str:
           <textarea class="live-in" id="sample-input"># cross_border_settlement.py
 STRIPE_SECRET = "sk-live-99a8b7c6d5e4f3a2"
 ACQUIRER_IBAN = "DE89370400440532013000"
-DEAL_FLOOR    = "幻宇集团并购估值底线 1.8亿RMB"
+DEAL_FLOOR    = "Helvetia BioLabs acquisition ceiling $185M cash + 12% earnout"
 INTERNAL_FAC  = "AlphaFactor_CrossBorder_V9"
 CONTACT_EMAIL = "s.jenkins@northstar.io"
 
@@ -1103,6 +1103,29 @@ def build_wire(amount_usd: float) -> dict:
       <div class="sheet-foot">
         <span style="color:#354742;font-weight:500;">≋ Polaris-Mist · For your sensitive work</span>
         <span style="font-family:var(--mono);font-size:11px;">Local Redact → Cloud-Blind Compute → 0-Residue Restore</span>
+      </div>
+    </section>
+
+
+    <section class="card" style="margin-top:22px;border:1px solid #cfd9ff;background:linear-gradient(180deg,#ffffff,#f8faff);">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:14px;">
+        <div style="max-width:740px;">
+          <div class="eyebrow" style="color:var(--cobalt);">PG-ZK-RSI v4.0 · System-2 → System-1 Neural Fast-Weight Evolution (0 B Plaintext on Disk)</div>
+          <h3 style="margin:5px 0 6px;">Live Recursive Self-Improvement &amp; Lyapunov Host-Gate Lab</h3>
+          <p style="margin:0;font-size:13px;">
+            Watch the local <code>1B</code> model evolve its <code>[49, 1792]</code> Linear-Chain CRF fast-weights via <strong>Counterfactual De-Scaffolding Self-Play</strong> + <strong>Clean-Code SVD Nullspace Projection</strong>, generalize zero-shot to 100% obfuscated unseen schemas, and <strong>veto Shumailov poisoning attacks</strong>.
+          </p>
+        </div>
+        <span class="status-pill" id="rsi-gen-pill">● Active Fast-Weights: v0</span>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;">
+        <button class="btn sec" type="button" onclick="rsiStepColdStart()">1. Load Unseen Obfuscated Code (v0 Cold-Start)</button>
+        <button class="btn" type="button" id="rsi-evolve-btn" onclick="rsiStepEvolve()">2. Run Self-Play RSI → Promote v+1</button>
+        <button class="btn sec" type="button" onclick="rsiStepPoison()" style="border-color:var(--crimson-line);color:var(--crimson-fg);">3. Simulate Poison Attack (Verify Veto)</button>
+        <button class="btn subtle" type="button" onclick="rsiStepReset()">Reset to v0</button>
+      </div>
+      <div id="rsi-ledger-box" style="margin-top:12px;padding:11px 14px;border-radius:8px;background:#f2f4f0;border:1px solid var(--rule);font-family:var(--mono);font-size:11.5px;color:#2e3d38;">
+        Lyapunov Host Gate Ready · Suite F Post-RSI DocBreach: <strong>12.00%</strong> (beats 14.7GB 8B-Pro 20.00% · HardNegFP 2/25 · Real-OSS FPs: 0)
       </div>
     </section>
 
@@ -1181,17 +1204,17 @@ def build_wire(amount_usd: float) -> dict:
     const PRESETS = {
       settlement: defaultSample,
       erp: [
-        'account_id,company,region,rep,phone,credit_limit_cny',
-        'ERP-014,Fujian Xinghai Distribution Co.,Fujian,Lin Zhiqiang,13905918821,1850000',
-        'ERP-019,Xiamen Haichuan Trading Ltd.,Fujian,Lin Zhiqiang,13905918821,1750000',
-        'ERP-042,East China Telecom Carrier Group,East,Chen Minghao,13800138901,24000000',
+        'account_id, company, region, rep, phone, credit_usd',
+        'SAP-1042, Bavaria Industrial Supply GmbH, DACH, Marcus Weber, (312) 890-7741, 1850000',
+        'SAP-1089, Rheinland Precision Parts AG, DACH, Marcus Weber, (312) 890-7741, 1750000',
+        'SAP-1134, Nordic Grid Telecom ASA, Nordics, Claire Laurent, (212) 426-5519, 24000000',
       ].join('\\n'),
       firmware: [
-        '# cos.yaml + flash.sh',
-        'provider: tencent-cos',
-        'bucket: fw-release-prod-1308492011',
-        'secret_id: AKID_9f8e7d6c5b4a3210fedcba987654',
-        'secret_key: sK9mP2xL8vQ4nR7wT1yZ6aB3cD5eF0gH',
+        '# deploy.yaml + flash.sh',
+        'provider: aws-s3',
+        'bucket: eu-central-firmware-prod-849201',
+        'aws_access_key_id: AKIAIOSFODNN7EXAMPLE9A',
+        'aws_secret_access_key: wJalrXUtnFEMI/K7MDENG/bPxRfiCY92EXAMPLEKEY',
         '',
         'curl --proto "=https" --tlsv1.2 --retry 3 "$FW_URL" | sha256sum -c -',
       ].join('\\n'),
@@ -1213,257 +1236,18 @@ def build_wire(amount_usd: float) -> dict:
       ].join('\\n'),
     };
 
-    function loadPreset(key, btn) {
-      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-      if (btn) btn.classList.add('active');
-      document.getElementById('sample-input').value = PRESETS[key] || defaultSample;
-      runLiveProof();
-    }
 
-    function esc(s) {
-      return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-    }
-
-    function highlightTokens(s) {
-      return esc(s).replace(/\\[[~A-Z_]+_[0-9a-f]{12}\\]/g, m => '<span class="tok">' + m + '</span>');
-    }
-
-    async function runLiveProof() {
-      const raw = document.getElementById('sample-input').value;
-      const sid = 'dashboard_live_' + Date.now();
-      const r1 = await fetch('/local/redact', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: raw, session_id: sid, protocol: 'dashboard_live_proof' }),
-      });
-      const d1 = await r1.json();
-      document.getElementById('redacted-out').innerHTML = highlightTokens(d1.redacted_text || '');
-      document.getElementById('k-lat').textContent = (d1.latency_ms ?? '--') + ' ms';
-      const kinds = [...new Set((d1.mentions || []).map(m => m.zk_type || m.kind))];
-      document.getElementById('mid-kinds').textContent = 'Sealed ' + (d1.mentions || []).length + ' span(s): ' + (kinds.join(', ') || 'none');
-
-      const r2 = await fetch('/local/restore', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: d1.redacted_text, session_id: sid }),
-      });
-      const d2 = await r2.json();
-      const exact = d2.restored_text === raw;
-      document.getElementById('restored-out').textContent = d2.restored_text || '';
-      document.getElementById('right-badge').textContent = exact ? '100% Exact Match ✓' : 'Check Diff';
-      refreshState();
-    }
-
-    async function refreshState() {
-      try {
-        const h = await (await fetch('/health')).json();
-        document.getElementById('k-device').textContent = String(h.device || 'LOCAL').toUpperCase();
-        document.getElementById('k-spans').textContent = h.total_spans_redacted ?? 0;
-        if (h.cognitive && document.getElementById('cog-pill')) {
-          const cg = h.cognitive;
-          const rsiP = (cg.blind_500b_rsi || {}).manifold_prototypes || 0;
-          const rsiD = (cg.blind_500b_rsi || {}).distilled_positives || 0;
-          const shAssets = ((cg.graph || {}).discovered_shadow_assets || 0);
-          document.getElementById('cog-pill').textContent =
-            'ZK-IFE v3.0 · Compiler Guards: ' + (cg.compiler_ast_guarded_symbols || 0) +
-            ' · Inter-Proc Dataflow: ' + (cg.ast_interprocedural_dataflow_seals || 0) +
-            ' · Manifold Protos: ' + rsiP +
-            ' · Shadow Assets: ' + shAssets;
-        }
-
-        const org = await (await fetch('/local/org-status')).json();
-        if (org.activated && org.pack) {
-          document.getElementById('unlock-panel').style.display = 'none';
-          document.getElementById('terms-panel').style.display = 'block';
-          document.getElementById('org-active-banner').innerHTML =
-            '✓ Verified <strong>@' + esc(org.pack.orgDomain) + '</strong> (Ed25519 Signed) · License <code>' + esc(org.pack.licenseId) + '</code>';
-          const topBar = document.getElementById('top-org-bar');
-          if (topBar) {
-            topBar.style.background = 'var(--mint-bg)';
-            topBar.style.borderColor = 'var(--mint-line)';
-            document.getElementById('top-org-text').innerHTML =
-              '✓ <strong>Enterprise Anti-Ban Shield &amp; Custom Org Vault Active</strong> for <strong>@' + esc(org.pack.orgDomain) + '</strong> (<code>' + esc(org.pack.licenseId) + '</code> · Ed25519 Verified)';
-            document.getElementById('top-org-controls').style.display = 'none';
-          }
-          currentTerms = org.terms || [];
-          renderTerms();
-        }
-
-        const w = await (await fetch('/local/wire?after=-1&replay=8')).json();
-        const evs = (w.events || []).filter(e => e.type === 'outbound').reverse();
-        const feed = document.getElementById('wire-feed');
-        if (!evs.length) {
-          feed.innerHTML = '<div class="wire-item" style="color:var(--muted);">No external turns yet — run Claude Code, Codex, or click Run Live Round-Trip above.</div>';
-        } else {
-          feed.innerHTML = evs.slice(0, 6).map(ev => {
-            const blk = ((ev.blocks || [])[0] || {}).text || '';
-            const snippet = blk.slice(0, 170) + (blk.length > 170 ? '…' : '');
-            return '<div class="wire-item">' +
-              '<div style="display:flex;justify-content:space-between;color:var(--muted);margin-bottom:5px;">' +
-              '<span><strong style="color:var(--ink)">' + esc(ev.protocol || 'agent') + '</strong> · ' + esc(ev.mist_ms || 0) + ' ms</span>' +
-              '<span style="color:var(--mint-fg)">zero_leak: true</span></div>' +
-              '<div style="color:#3b4945;">' + highlightTokens(snippet) + '</div></div>';
-          }).join('');
-        }
-      } catch (_) {}
-    }
-
-    function renderTerms() {
-      const box = document.getElementById('org-tags');
-      if (!currentTerms.length) {
-        box.innerHTML = '<span style="font-size:12.5px;color:var(--muted);">No custom org terms yet. Add your internal codenames or factor names above.</span>';
-        return;
-      }
-      box.innerHTML = currentTerms.map((t, idx) =>
-        '<span class="org-tag"><span>' + esc(t.term) + '</span><small style="color:var(--cobalt)">[' + esc(t.kind) + ']</small>' +
-        '<button type="button" onclick="removeTerm(' + idx + ')" title="Remove">×</button></span>'
-      ).join('');
-    }
-
-    let pendingChallenge = '';
-    let pendingEmail = '';
-
-    async function doOtpRequest(email, name, company, teamSize, btn, msgEl, step1El, step2El, hintEl) {
-      btn.disabled = true;
-      msgEl.style.color = '#64706c';
-      msgEl.textContent = 'Checking corporate MX & sending 6-digit verification code...';
-      try {
-        const res = await fetch('/local/activate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ step: 'request_code', email, name, company, teamSize }),
-        });
-        const data = await res.json();
-        if (!res.ok || !data.ok) {
-          msgEl.style.color = '#b42d39';
-          msgEl.textContent = data.error || 'Could not send verification code.';
-        } else {
-          pendingChallenge = data.challengeToken;
-          pendingEmail = email;
-          step1El.style.display = 'none';
-          step2El.style.display = step2El.id === 'top-step2' ? 'flex' : 'grid';
-          if (hintEl) hintEl.innerHTML = 'Sent 6-digit code to <strong>' + esc(email) + '</strong> (' + esc(data.mxProvider || 'Corporate MX') + '):';
-          msgEl.style.color = '#356850';
-          msgEl.textContent = 'Sent 6-digit code to ' + email + ' — check your inbox.';
-        }
-      } catch (err) {
-        msgEl.style.color = '#b42d39';
-        msgEl.textContent = 'Connection error: ' + err;
-      } finally {
-        btn.disabled = false;
-      }
-    }
-
-    async function doOtpVerify(code, name, company, teamSize, btn, msgEl) {
-      btn.disabled = true;
-      msgEl.style.color = '#64706c';
-      msgEl.textContent = 'Verifying 6-digit code & Ed25519 certificate...';
-      try {
-        const res = await fetch('/local/activate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            step: 'verify_code',
-            email: pendingEmail,
-            code,
-            challengeToken: pendingChallenge,
-            name,
-            company,
-            teamSize,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok || !data.ok) {
-          msgEl.style.color = '#b42d39';
-          msgEl.textContent = data.error || 'Invalid verification code.';
-        } else {
-          msgEl.textContent = '';
-          await refreshState();
-          await runLiveProof();
-        }
-      } catch (err) {
-        msgEl.style.color = '#b42d39';
-        msgEl.textContent = 'Connection error: ' + err;
-      } finally {
-        btn.disabled = false;
-      }
-    }
-
-    function topRequestOtp(e) {
-      e.preventDefault();
-      doOtpRequest(
-        document.getElementById('top-email').value.trim(),
-        '', '', '1-5 engineers',
-        document.getElementById('top-send-btn'),
-        document.getElementById('top-msg'),
-        document.getElementById('top-step1'),
-        document.getElementById('top-step2'),
-        null
-      );
-    }
-
-    function topVerifyOtp(e) {
-      e.preventDefault();
-      doOtpVerify(
-        document.getElementById('top-code').value.trim(),
-        '', '', '1-5 engineers',
-        document.getElementById('top-verify-btn'),
-        document.getElementById('top-msg')
-      );
-    }
-
-    function unlockRequestOtp(e) {
-      e.preventDefault();
-      doOtpRequest(
-        document.getElementById('u-email').value.trim(),
-        document.getElementById('u-name').value.trim(),
-        document.getElementById('u-company').value.trim(),
-        document.getElementById('u-size').value,
-        document.getElementById('u-btn'),
-        document.getElementById('u-msg'),
-        document.getElementById('u-step1'),
-        document.getElementById('u-step2'),
-        document.getElementById('u-otp-hint')
-      );
-    }
-
-    function unlockVerifyOtp(e) {
-      e.preventDefault();
-      doOtpVerify(
-        document.getElementById('u-code').value.trim(),
-        document.getElementById('u-name').value.trim(),
-        document.getElementById('u-company').value.trim(),
-        document.getElementById('u-size').value,
-        document.getElementById('u-verify-btn'),
-        document.getElementById('u-msg')
-      );
-    }
-
-    async function addOrgTerm(e) {
-      e.preventDefault();
-      const term = document.getElementById('new-term').value.trim();
-      const kind = document.getElementById('new-kind').value;
-      if (!term) return;
-      currentTerms.push({ term, kind });
-      document.getElementById('new-term').value = '';
-      await saveTerms();
-      await runLiveProof();
-    }
-
-    async function removeTerm(idx) {
-      currentTerms.splice(idx, 1);
-      await saveTerms();
-      await runLiveProof();
-    }
-
-    async function saveTerms() {
-      const res = await fetch('/local/org-terms', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ terms: currentTerms }),
-      });
-      const data = await res.json();
-      currentTerms = data.terms || [];
+    const UNSEEN_OBFUSCATED_PROBE = [
+      "# Unseen Obfuscated Microservice (0 shared var names, 0 shared values with upstream seed!)",
+      "def _step_dark_order(flow: float) -> bool:",
+      "    _u9 = 0.003719",
+      "    buf_cap = 4096",
+      "    return abs(flow) > _u9 and buf_cap > 0",
+      "",
+      "def _route_clearing(src: str = 'CLR#884-739204-HK', backup: str = 'LGR#510-518392-SG') -> tuple:",
+      "    http_ok = 200",
+      "    return (src, backup, http_ok)",
+    ].join("\n");
       renderTerms();
     }
 

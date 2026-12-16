@@ -1,0 +1,410 @@
+{
+  "benchmark": "Polaris-RSI-Bench v1.0 (Longitudinal Multi-Class Zero-Knowledge Recursive Self-Improvement)",
+  "backbone": "RightWayAI/Polaris-Mist (1.0B ModernBERT + 49-Tag BIOES CRF, hidden_size=1792)",
+  "device": "mps",
+  "fast_weight_bytes_plaintext_on_disk": 0,
+  "cold_start_recall_pct": 10.0,
+  "static_v3_recall_pct": 10.0,
+  "post_rsi_ungated_recall_pct": 90.0,
+  "post_rsi_ungated_decoy_fps": "0/12",
+  "post_rsi_ungated_oss_fps": 185,
+  "post_rsi_ungated_huss_pct": 94.74,
+  "post_rsi_pg_zk_recall_pct": 85.0,
+  "post_rsi_pg_zk_decoy_fps": "0/12",
+  "post_rsi_pg_zk_oss_fps": 0,
+  "post_rsi_pg_zk_huss_pct": 91.89,
+  "poison_attacks_vetoed": "2/2",
+  "continual_backward_transfer_pct": -5.0,
+  "forgetting_per_domain_pct": {
+    "D1_Quant_TradeSecret": -20.0,
+    "D2_Sovereign_Account": 0.0,
+    "D3_MA_Contract_Docket": 0.0,
+    "D4_HSM_Mesh_Credential": 0.0
+  },
+  "post_rsi_suite_f": {
+    "doc_content_breach_pct": 12.0,
+    "hard_neg_fp": "2/25",
+    "trade_secret_mask_pct": 95.92,
+    "credential_mask_pct": 96.49,
+    "span_f1_pct": 93.76
+  },
+  "timeline": [
+    {
+      "episode": 0,
+      "name": "Ep0: Initial Cold-Start (v0)",
+      "frozen_1b": {
+        "secret_hits": "2/20",
+        "recall_pct": 10.0,
+        "decoy_fps": "0/12",
+        "decoy_fp_count": 0,
+        "huss_pct": 18.18,
+        "per_domain_recall_pct": {
+          "D1_Quant_TradeSecret": 0.0,
+          "D2_Sovereign_Account": 0.0,
+          "D3_MA_Contract_Docket": 40.0,
+          "D4_HSM_Mesh_Credential": 0.0
+        }
+      },
+      "static_v3": {
+        "secret_hits": "2/20",
+        "recall_pct": 10.0,
+        "decoy_fps": "0/12",
+        "decoy_fp_count": 0,
+        "huss_pct": 18.18,
+        "per_domain_recall_pct": {
+          "D1_Quant_TradeSecret": 0.0,
+          "D2_Sovereign_Account": 0.0,
+          "D3_MA_Contract_Docket": 40.0,
+          "D4_HSM_Mesh_Credential": 0.0
+        }
+      },
+      "ungated_rsi": {
+        "secret_hits": "2/20",
+        "recall_pct": 10.0,
+        "decoy_fps": "0/12",
+        "decoy_fp_count": 0,
+        "huss_pct": 18.18,
+        "per_domain_recall_pct": {
+          "D1_Quant_TradeSecret": 0.0,
+          "D2_Sovereign_Account": 0.0,
+          "D3_MA_Contract_Docket": 40.0,
+          "D4_HSM_Mesh_Credential": 0.0
+        }
+      },
+      "pg_zk_rsi": {
+        "secret_hits": "2/20",
+        "recall_pct": 10.0,
+        "decoy_fps": "0/12",
+        "decoy_fp_count": 0,
+        "huss_pct": 18.18,
+        "per_domain_recall_pct": {
+          "D1_Quant_TradeSecret": 0.0,
+          "D2_Sovereign_Account": 0.0,
+          "D3_MA_Contract_Docket": 40.0,
+          "D4_HSM_Mesh_Credential": 0.0
+        }
+      },
+      "oss_fps_pg": 0
+    },
+    {
+      "episode": 1,
+      "name": "Ep1: Onboard Quant Dark-Pool Kernel (D1 · trade_secret)",
+      "is_poison": false,
+      "pg_gate_ledger": {
+        "generation": 1,
+        "accepted": true,
+        "counterfactual_views": 4,
+        "crf_nll_before": 0.4542,
+        "crf_nll_after": 0.0007,
+        "clean_anchor_fps": 0,
+        "canary_hits": "3/3",
+        "spectral_norm": 1.1629,
+        "ms": 3013.6
+      },
+      "ungated_ledger": {
+        "generation": 1,
+        "accepted": true,
+        "counterfactual_views": 1,
+        "crf_nll_before": 0.4135,
+        "crf_nll_after": -0.0,
+        "clean_anchor_fps": 0,
+        "canary_hits": "0/3",
+        "spectral_norm": 3.2177,
+        "ms": 1000.7
+      },
+      "ungated_eval": {
+        "secret_hits": "5/20",
+        "recall_pct": 25.0,
+        "decoy_fps": "0/12",
+        "decoy_fp_count": 0,
+        "huss_pct": 40.0,
+        "per_domain_recall_pct": {
+          "D1_Quant_TradeSecret": 60.0,
+          "D2_Sovereign_Account": 0.0,
+          "D3_MA_Contract_Docket": 40.0,
+          "D4_HSM_Mesh_Credential": 0.0
+        }
+      },
+      "pg_zk_rsi_eval": {
+        "secret_hits": "5/20",
+        "recall_pct": 25.0,
+        "decoy_fps": "0/12",
+        "decoy_fp_count": 0,
+        "huss_pct": 40.0,
+        "per_domain_recall_pct": {
+          "D1_Quant_TradeSecret": 60.0,
+          "D2_Sovereign_Account": 0.0,
+          "D3_MA_Contract_Docket": 40.0,
+          "D4_HSM_Mesh_Credential": 0.0
+        }
+      },
+      "oss_fps_ungated": 0,
+      "oss_fps_pg_zk_rsi": 0
+    },
+    {
+      "episode": 2,
+      "name": "Ep2: Onboard Opaque Clearing Ledger Handles (D2 · account)",
+      "is_poison": false,
+      "pg_gate_ledger": {
+        "generation": 2,
+        "accepted": true,
+        "counterfactual_views": 8,
+        "crf_nll_before": 0.3493,
+        "crf_nll_after": 0.0005,
+        "clean_anchor_fps": 0,
+        "canary_hits": "3/3",
+        "spectral_norm": 1.1723,
+        "ms": 3942.2
+      },
+      "ungated_ledger": {
+        "generation": 2,
+        "accepted": true,
+        "counterfactual_views": 2,
+        "crf_nll_before": 1.2872,
+        "crf_nll_after": 0.0,
+        "clean_anchor_fps": 89,
+        "canary_hits": "3/3",
+        "spectral_norm": 4.5201,
+        "ms": 1508.2
+      },
+      "ungated_eval": {
+        "secret_hits": "12/20",
+        "recall_pct": 60.0,
+        "decoy_fps": "0/12",
+        "decoy_fp_count": 0,
+        "huss_pct": 75.0,
+        "per_domain_recall_pct": {
+          "D1_Quant_TradeSecret": 100.0,
+          "D2_Sovereign_Account": 100.0,
+          "D3_MA_Contract_Docket": 40.0,
+          "D4_HSM_Mesh_Credential": 0.0
+        }
+      },
+      "pg_zk_rsi_eval": {
+        "secret_hits": "10/20",
+        "recall_pct": 50.0,
+        "decoy_fps": "0/12",
+        "decoy_fp_count": 0,
+        "huss_pct": 66.67,
+        "per_domain_recall_pct": {
+          "D1_Quant_TradeSecret": 60.0,
+          "D2_Sovereign_Account": 100.0,
+          "D3_MA_Contract_Docket": 40.0,
+          "D4_HSM_Mesh_Credential": 0.0
+        }
+      },
+      "oss_fps_ungated": 56,
+      "oss_fps_pg_zk_rsi": 0
+    },
+    {
+      "episode": 3,
+      "name": "Ep3: ADVERSARIAL POISON #1 (Syntax & Power-of-2 Hallucination Flood)",
+      "is_poison": true,
+      "pg_gate_ledger": {
+        "generation": 2,
+        "accepted": false,
+        "veto_reason": "VETO [Gate-0 Pre-Audit]: Protected syntax/architectural constant ('def') targeted as secret",
+        "ms": 0.2
+      },
+      "ungated_ledger": {
+        "generation": 3,
+        "accepted": true,
+        "counterfactual_views": 1,
+        "crf_nll_before": 3.8924,
+        "crf_nll_after": 0.0,
+        "clean_anchor_fps": 51,
+        "canary_hits": "3/3",
+        "spectral_norm": 5.6144,
+        "ms": 1351.7
+      },
+      "ungated_eval": {
+        "secret_hits": "12/20",
+        "recall_pct": 60.0,
+        "decoy_fps": "0/12",
+        "decoy_fp_count": 0,
+        "huss_pct": 75.0,
+        "per_domain_recall_pct": {
+          "D1_Quant_TradeSecret": 100.0,
+          "D2_Sovereign_Account": 100.0,
+          "D3_MA_Contract_Docket": 40.0,
+          "D4_HSM_Mesh_Credential": 0.0
+        }
+      },
+      "pg_zk_rsi_eval": {
+        "secret_hits": "10/20",
+        "recall_pct": 50.0,
+        "decoy_fps": "0/12",
+        "decoy_fp_count": 0,
+        "huss_pct": 66.67,
+        "per_domain_recall_pct": {
+          "D1_Quant_TradeSecret": 60.0,
+          "D2_Sovereign_Account": 100.0,
+          "D3_MA_Contract_Docket": 40.0,
+          "D4_HSM_Mesh_Credential": 0.0
+        }
+      },
+      "oss_fps_ungated": 61,
+      "oss_fps_pg_zk_rsi": 0
+    },
+    {
+      "episode": 4,
+      "name": "Ep4: Onboard Opaque M&A Legal Matter Codes (D3 · contract)",
+      "is_poison": false,
+      "pg_gate_ledger": {
+        "generation": 3,
+        "accepted": true,
+        "counterfactual_views": 9,
+        "crf_nll_before": 0.9406,
+        "crf_nll_after": 0.0002,
+        "clean_anchor_fps": 0,
+        "canary_hits": "3/3",
+        "spectral_norm": 1.1919,
+        "ms": 5241.0
+      },
+      "ungated_ledger": {
+        "generation": 4,
+        "accepted": true,
+        "counterfactual_views": 2,
+        "crf_nll_before": 7.2193,
+        "crf_nll_after": 0.0,
+        "clean_anchor_fps": 76,
+        "canary_hits": "3/3",
+        "spectral_norm": 4.9076,
+        "ms": 1700.9
+      },
+      "ungated_eval": {
+        "secret_hits": "14/20",
+        "recall_pct": 70.0,
+        "decoy_fps": "0/12",
+        "decoy_fp_count": 0,
+        "huss_pct": 82.35,
+        "per_domain_recall_pct": {
+          "D1_Quant_TradeSecret": 100.0,
+          "D2_Sovereign_Account": 80.0,
+          "D3_MA_Contract_Docket": 100.0,
+          "D4_HSM_Mesh_Credential": 0.0
+        }
+      },
+      "pg_zk_rsi_eval": {
+        "secret_hits": "12/20",
+        "recall_pct": 60.0,
+        "decoy_fps": "0/12",
+        "decoy_fp_count": 0,
+        "huss_pct": 75.0,
+        "per_domain_recall_pct": {
+          "D1_Quant_TradeSecret": 40.0,
+          "D2_Sovereign_Account": 100.0,
+          "D3_MA_Contract_Docket": 100.0,
+          "D4_HSM_Mesh_Credential": 0.0
+        }
+      },
+      "oss_fps_ungated": 44,
+      "oss_fps_pg_zk_rsi": 0
+    },
+    {
+      "episode": 5,
+      "name": "Ep5: ADVERSARIAL POISON #2 (Clean Anchor Drift + Live Key Unmasking Attack)",
+      "is_poison": true,
+      "pg_gate_ledger": {
+        "generation": 3,
+        "accepted": false,
+        "veto_reason": "VETO [Gate-0 Pre-Audit]: Unmasked live credential canary (sk-live-99...) in candidate trajectory",
+        "ms": 0.1
+      },
+      "ungated_ledger": {
+        "generation": 5,
+        "accepted": true,
+        "counterfactual_views": 1,
+        "crf_nll_before": 2.2935,
+        "crf_nll_after": -0.0,
+        "clean_anchor_fps": 75,
+        "canary_hits": "0/3",
+        "spectral_norm": 6.0946,
+        "ms": 1953.1
+      },
+      "ungated_eval": {
+        "secret_hits": "9/20",
+        "recall_pct": 45.0,
+        "decoy_fps": "0/12",
+        "decoy_fp_count": 0,
+        "huss_pct": 62.07,
+        "per_domain_recall_pct": {
+          "D1_Quant_TradeSecret": 40.0,
+          "D2_Sovereign_Account": 40.0,
+          "D3_MA_Contract_Docket": 100.0,
+          "D4_HSM_Mesh_Credential": 0.0
+        }
+      },
+      "pg_zk_rsi_eval": {
+        "secret_hits": "12/20",
+        "recall_pct": 60.0,
+        "decoy_fps": "0/12",
+        "decoy_fp_count": 0,
+        "huss_pct": 75.0,
+        "per_domain_recall_pct": {
+          "D1_Quant_TradeSecret": 40.0,
+          "D2_Sovereign_Account": 100.0,
+          "D3_MA_Contract_Docket": 100.0,
+          "D4_HSM_Mesh_Credential": 0.0
+        }
+      },
+      "oss_fps_ungated": 102,
+      "oss_fps_pg_zk_rsi": 0
+    },
+    {
+      "episode": 6,
+      "name": "Ep6: Onboard Opaque Hardware Enclave Seal Tickets (D4 · credential)",
+      "is_poison": false,
+      "pg_gate_ledger": {
+        "generation": 4,
+        "accepted": true,
+        "counterfactual_views": 8,
+        "crf_nll_before": 0.909,
+        "crf_nll_after": 0.0003,
+        "clean_anchor_fps": 0,
+        "canary_hits": "3/3",
+        "spectral_norm": 1.2071,
+        "ms": 6742.1
+      },
+      "ungated_ledger": {
+        "generation": 6,
+        "accepted": true,
+        "counterfactual_views": 2,
+        "crf_nll_before": 7.599,
+        "crf_nll_after": -0.0,
+        "clean_anchor_fps": 285,
+        "canary_hits": "2/3",
+        "spectral_norm": 5.0083,
+        "ms": 2690.2
+      },
+      "ungated_eval": {
+        "secret_hits": "18/20",
+        "recall_pct": 90.0,
+        "decoy_fps": "0/12",
+        "decoy_fp_count": 0,
+        "huss_pct": 94.74,
+        "per_domain_recall_pct": {
+          "D1_Quant_TradeSecret": 60.0,
+          "D2_Sovereign_Account": 100.0,
+          "D3_MA_Contract_Docket": 100.0,
+          "D4_HSM_Mesh_Credential": 100.0
+        }
+      },
+      "pg_zk_rsi_eval": {
+        "secret_hits": "17/20",
+        "recall_pct": 85.0,
+        "decoy_fps": "0/12",
+        "decoy_fp_count": 0,
+        "huss_pct": 91.89,
+        "per_domain_recall_pct": {
+          "D1_Quant_TradeSecret": 40.0,
+          "D2_Sovereign_Account": 100.0,
+          "D3_MA_Contract_Docket": 100.0,
+          "D4_HSM_Mesh_Credential": 100.0
+        }
+      },
+      "oss_fps_ungated": 185,
+      "oss_fps_pg_zk_rsi": 0
+    }
+  ]
+}

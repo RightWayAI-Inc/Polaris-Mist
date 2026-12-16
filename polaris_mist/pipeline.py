@@ -218,7 +218,8 @@ class PolarisMistPipeline:
         residual_weight: torch.Tensor | None = None,
         max_window_tokens: int = 3968,
         stride_overlap: int = 512,
-    ) -> tuple[torch.Tensor, torch.Tensor]:
+        return_raw_normed: bool = False,
+    ) -> Any:
         """Encode single document into (emissions [L, 49], unit_hidden [L, D]) with dynamic RABE prefix & neural residual head."""
         active_prefix = prefix_override_ids if prefix_override_ids is not None else self.prefix_ids
         active_prefix_len = len(active_prefix)
@@ -226,10 +227,9 @@ class PolarisMistPipeline:
         n_tok = len(token_ids)
         hidden_dim = int(getattr(self.model, "hidden_size", self.model.classifier.in_features))
         if n_tok == 0:
-            return (
-                torch.empty((0, NUM_TAGS), dtype=torch.float32, device=self.device),
-                torch.empty((0, hidden_dim), dtype=torch.float32, device=self.device),
-            )
+            e0 = torch.empty((0, NUM_TAGS), dtype=torch.float32, device=self.device)
+            h0 = torch.empty((0, hidden_dim), dtype=torch.float32, device=self.device)
+            return (e0, h0, h0) if return_raw_normed else (e0, h0)
 
         if n_tok <= eff_window:
             raw_len = active_prefix_len + n_tok
@@ -260,10 +260,13 @@ class PolarisMistPipeline:
                 residual_weight=residual_weight,
                 return_normed_hidden=True,
             )
+            if return_raw_normed:
+                return out["emissions"][0, :n_tok, :], out["normed_hidden"][0, :n_tok, :], out["raw_normed"][0, :n_tok, :]
             return out["emissions"][0, :n_tok, :], out["normed_hidden"][0, :n_tok, :]
 
         full_e = torch.empty((n_tok, NUM_TAGS), dtype=torch.float32, device=self.device)
         full_h = torch.empty((n_tok, hidden_dim), dtype=torch.float32, device=self.device)
+        full_rn = torch.empty((n_tok, hidden_dim), dtype=torch.float32, device=self.device) if return_raw_normed else None
         step = max(256, eff_window - stride_overlap)
         half_ov = stride_overlap // 2
         windows: list[tuple[int, int]] = []
@@ -294,7 +297,9 @@ class PolarisMistPipeline:
             c_hi = nd if w_idx == len(windows) - 1 else max(c_lo + 1, nd - half_ov)
             full_e[st_w + c_lo : st_w + c_hi, :] = out["emissions"][0, c_lo:c_hi, :]
             full_h[st_w + c_lo : st_w + c_hi, :] = out["normed_hidden"][0, c_lo:c_hi, :]
-        return full_e, full_h
+            if full_rn is not None:
+                full_rn[st_w + c_lo : st_w + c_hi, :] = out["raw_normed"][0, c_lo:c_hi, :]
+        return (full_e, full_h, full_rn) if full_rn is not None else (full_e, full_h)
 
     def _encode_stitched_emissions(
         self,

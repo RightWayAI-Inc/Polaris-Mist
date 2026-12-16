@@ -496,6 +496,7 @@ class PolarisMistModel(nn.Module):
         res: dict[str, Any] = {"emissions": emissions}
         if return_normed_hidden:
             res["normed_hidden"] = torch.nn.functional.normalize(normed, p=2, dim=-1)
+            res["raw_normed"] = normed
         if tags is not None:
             res["loss"] = self.crf.neg_log_likelihood(emissions, tags, doc_mask)
         return res

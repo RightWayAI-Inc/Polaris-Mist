@@ -1233,6 +1233,55 @@ async def route_local_warmup(_request: Request) -> JSONResponse:
     return JSONResponse({"status": "warming", "device": ENGINE.device})
 
 
+
+async def route_local_rsi_evolve(request: Request) -> JSONResponse:
+    assert ENGINE is not None
+    payload = await request.json()
+    mode = str(payload.get("mode") or "self_play")
+
+    def _run_evolve() -> dict[str, Any]:
+        with ENGINE._gpu_lock:
+            if mode == "poison_test":
+                poison_batch = [
+                    (
+                        "def clean_worker(cap: int = 4096, status: int = 200) -> int:\n    return cap\n",
+                        [(0, 3, "trade_secret"), (28, 32, "trade_secret")],
+                    )
+                ]
+                res = ENGINE.cognitive.evolve_rsi_from_system2(
+                    [], explicit_trajectories=poison_batch, enable_gates=True, enable_de_scaffolding=True
+                )
+            else:
+                docs = payload.get("docs") or [
+                    "def check_q3_dark_trigger(imb: float, venue_code: str = 'LP3_SH_INTERNAL') -> bool:\n"
+                    "    alpha_threshold = 0.004187\n"
+                    "    return abs(imb) > alpha_threshold and venue_code != ''\n",
+                    "def settle_correspondent(vostro_account: str = 'CLR#112-448291-SG'):\n    return vostro_account\n",
+                ]
+                fpaths = payload.get("file_paths") or ["/tmp/upstream_system2_seed.py" for _ in docs]
+                res = {}
+                for idx_d, (d_one, fp_one) in enumerate(zip(docs, fpaths)):
+                    res = ENGINE.cognitive.evolve_rsi_from_system2(
+                        [d_one], session_id=f"live_lab_seed_{idx_d}", file_paths=[fp_one], enable_gates=True, enable_de_scaffolding=True
+                    )
+            # Clear symbolic/prototype cache so subsequent redactions prove 100% pure [49, 1792] neural fast-weight transfer!
+            ENGINE.cognitive.rsi.reset_memory()
+            ENGINE.clear_text_cache()
+            return {"ok": True, "receipt": res, "zk_rsi": ENGINE.cognitive.zk_rsi.status()}
+
+    out = await asyncio.to_thread(_run_evolve)
+    return JSONResponse(out)
+
+
+async def route_local_rsi_reset(_request: Request) -> JSONResponse:
+    assert ENGINE is not None
+    with ENGINE._gpu_lock:
+        ENGINE.cognitive.zk_rsi.reset()
+        ENGINE.cognitive.rsi.reset_memory()
+        ENGINE.clear_text_cache()
+    return JSONResponse({"ok": True, "zk_rsi": ENGINE.cognitive.zk_rsi.status()})
+
+
 async def route_local_restore(request: Request) -> JSONResponse:
     assert ENGINE is not None
     payload = await request.json()
@@ -1380,6 +1429,8 @@ app = Starlette(
         Route("/local/import-receipt", route_local_import_receipt, methods=["POST", "OPTIONS"]),
         Route("/local/org-terms", route_local_org_terms, methods=["POST"]),
         Route("/local/ciso-report", route_local_ciso_report, methods=["GET"]),
+        Route("/local/rsi-evolve", route_local_rsi_evolve, methods=["POST"]),
+        Route("/local/rsi-reset", route_local_rsi_reset, methods=["POST"]),
         Route("/v1/messages", route_anthropic_messages, methods=["POST"]),
         Route("/v1/chat/completions", route_openai_chat, methods=["POST"]),
         Route("/v1/responses", route_openai_responses, methods=["POST"]),

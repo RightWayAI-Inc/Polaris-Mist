@@ -114,10 +114,23 @@ LEGAL_CORP_SUFFIX_RE = re.compile(
 CODE_EXTENSIONS = {
     ".py", ".pyi", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs",
     ".go", ".rs", ".java", ".kt", ".c", ".cc", ".cpp", ".h", ".hpp", ".cs", ".rb", ".php",
+    ".yaml", ".yml", ".sql", ".toml", ".env",
 }
 
 PUBLIC_KEY_NAME_RE = re.compile(
     r"(?:_pub(?:lic)?(?:_key|_b64|_pem|_hex|_bytes)?$|^pub(?:lic)?_key|verify_.*pub|ed25519_pub)",
+    re.IGNORECASE,
+)
+
+ACCOUNT_SINK_RE = re.compile(
+    r"(?:vostro[_-]?acct|vostro[_-]?account|nostro[_-]?account|correspondent[_-]?account|"
+    r"custody[_-]?ledger[_-]?id|settlement[_-]?acct[_-]?id|clearing[_-]?account[_-]?code)\b",
+    re.IGNORECASE,
+)
+
+CONTRACT_SINK_RE = re.compile(
+    r"(?:master[_-]?agreement[_-]?id|msa[_-]?docket[_-]?id|spa[_-]?contract[_-]?code|"
+    r"covenant[_-]?schedule[_-]?id|escrow[_-]?indenture[_-]?id)\b",
     re.IGNORECASE,
 )
 
@@ -1141,7 +1154,11 @@ def _detect_is_code_document(norm_text: str, file_path: str | None) -> bool:
         return False
     try:
         tree = ast.parse(norm_text)
-        if any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Import, ast.ImportFrom, ast.Assign, ast.AnnAssign)) for n in tree.body):
+        if any(
+            isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Import, ast.ImportFrom, ast.Assign))
+            or (isinstance(n, ast.AnnAssign) and n.value is not None)
+            for n in tree.body
+        ):
             return True
     except Exception:
         pass
@@ -1278,8 +1295,14 @@ def _analyze_python_compiler_ast(
                 for aname, dnode in zip(arg_names, defaults):
                     for ls, le, lval, k_bits in extract_payload_literals(dnode):
                         if CREDENTIAL_SINK_RE.search(aname) and not PUBLIC_KEY_NAME_RE.search(aname):
-                            if isinstance(lval, str) and len(lval) >= 8:
-                                boost_spans.append((ls, le, "credential", 5.4))
+                            if isinstance(lval, str) and len(lval) >= 6:
+                                boost_spans.append((ls, le, "credential", 5.5))
+                        elif ACCOUNT_SINK_RE.search(aname):
+                            if isinstance(lval, str) and len(lval) >= 6:
+                                boost_spans.append((ls, le, "account", 5.5))
+                        elif CONTRACT_SINK_RE.search(aname):
+                            if isinstance(lval, str) and len(lval) >= 6:
+                                boost_spans.append((ls, le, "contract", 5.5))
                         elif BUSINESS_PAYLOAD_SINK_RE.search(aname):
                             if k_bits >= 6.6:
                                 boost_spans.append((ls, le, "trade_secret", 5.3))
@@ -1513,6 +1536,10 @@ def _analyze_python_compiler_ast(
             sink_kind: str | None = None
             if CREDENTIAL_SINK_RE.search(joined_sink):
                 sink_kind = "credential"
+            elif ACCOUNT_SINK_RE.search(joined_sink):
+                sink_kind = "account"
+            elif CONTRACT_SINK_RE.search(joined_sink):
+                sink_kind = "contract"
             elif BUSINESS_PAYLOAD_SINK_RE.search(joined_sink):
                 sink_kind = "trade_secret"
             else:
@@ -1524,9 +1551,9 @@ def _analyze_python_compiler_ast(
 
             if sink_kind is not None:
                 for ls, le, lv, k_bits in lits:
-                    if sink_kind == "credential":
+                    if sink_kind in ("credential", "account", "contract"):
                         if isinstance(lv, str) and len(lv) >= 6 and not lv.startswith("$"):
-                            boost_spans.append((ls, le, "credential", 5.5))
+                            boost_spans.append((ls, le, sink_kind, 5.5))
                     elif k_bits >= 6.6:
                         boost_spans.append((ls, le, sink_kind, 5.4))
                 for rv in ref_vars:
@@ -1728,6 +1755,10 @@ def _analyze_polyglot_compiler_dataflow(
         sink_kind: str | None = None
         if CREDENTIAL_SINK_RE.search(lhs_clean):
             sink_kind = "credential"
+        elif ACCOUNT_SINK_RE.search(lhs_clean):
+            sink_kind = "account"
+        elif CONTRACT_SINK_RE.search(lhs_clean):
+            sink_kind = "contract"
         elif BUSINESS_PAYLOAD_SINK_RE.search(lhs_clean):
             sink_kind = "trade_secret"
         else:
@@ -1739,9 +1770,9 @@ def _analyze_polyglot_compiler_dataflow(
 
         if sink_kind is not None:
             for ls, le, lval, kb, is_str in lits:
-                if sink_kind == "credential":
+                if sink_kind in ("credential", "account", "contract"):
                     if is_str and len(lval) >= 6 and not lval.startswith("$"):
-                        boost_spans.append((ls, le, "credential", 5.5))
+                        boost_spans.append((ls, le, sink_kind, 5.5))
                 elif kb >= 6.6:
                     boost_spans.append((ls, le, sink_kind, 5.4))
             for rv in ref_vars:
@@ -1863,11 +1894,14 @@ def refine_span_boundaries(raw_text: str, st: int, en: int, kind: str, is_code_d
 class PolarisMistCognitiveEngine:
     """Polaris-Mist v3.0 ZK-IFE Cognitive Enclave Engine."""
 
-    def __init__(self, pipe: Any) -> None:
+    def __init__(self, pipe: Any, persist_rsi_on_disk: bool = True) -> None:
+        from polaris_mist.zk_rsi import ProofGatedZeroKnowledgeRSIEngine
+
         self.pipe = pipe
         hidden_dim = int(getattr(pipe.model, "hidden_size", pipe.model.classifier.in_features))
         self.graph = WorkspaceCognitiveGraph()
         self.rsi = MahalanobisManifoldRSIEngine(hidden_dim=hidden_dim)
+        self.zk_rsi = ProofGatedZeroKnowledgeRSIEngine(pipe, persist_on_disk=persist_rsi_on_disk)
         self.total_rabe_injections = 0
         self.total_cross_file_seals = 0
         self.total_dataflow_seals = 0
@@ -1919,11 +1953,13 @@ class PolarisMistCognitiveEngine:
         if not token_ids:
             return [], {"rabe_lines": len(rabe_lines), "dataflow_hops": 0}
 
-        # 1. Bucket-padded 1B forward pass -> emissions [L, 49] + unit hidden states [L, D]
-        em_doc, unit_hidden = self.pipe.encode_cognitive_features(
+        # 1. Bucket-padded 1B forward pass -> emissions [L, 49] + unit hidden states [L, D] + raw_normed [L, D]
+        active_rw = self.zk_rsi.get_active_weight()
+        em_doc, unit_hidden, raw_normed_doc = self.pipe.encode_cognitive_features(
             token_ids,
             prefix_override_ids=prefix_override,
             residual_weight=None,
+            return_raw_normed=True,
         )
         unit_hidden_cpu = unit_hidden.detach().cpu().float()
         whitened_hidden = self.rsi.whiten_hidden_states(unit_hidden_cpu)
@@ -1934,9 +1970,10 @@ class PolarisMistCognitiveEngine:
         ws_code_symbols = set((ws_entry or {}).get("code_symbols") or set())
         tainted_roots = set(beliefs.keys()) | set(ws_codenames.keys())
 
-        # 2. Compiler-AST Role Verification & Inter-Procedural Backward Dataflow (STRICTLY on code documents!)
+        # 2. Compiler-AST Role Verification & Inter-Procedural Backward Dataflow (STRICTLY on code/config documents!)
         if is_code_doc:
-            ast_res = _analyze_python_compiler_ast(norm_txt, tainted_roots, ws_code_symbols)
+            is_py_candidate = (not eff_path) or Path(eff_path).suffix.lower() in (".py", ".pyi")
+            ast_res = _analyze_python_compiler_ast(norm_txt, tainted_roots, ws_code_symbols) if is_py_candidate else None
             if ast_res is None:
                 safe_spans, boost_spans, payload_candidates, local_code_symbols, dataflow_hops = (
                     _analyze_polyglot_compiler_dataflow(norm_txt, tainted_roots, ws_code_symbols)
@@ -2131,15 +2168,45 @@ class PolarisMistCognitiveEngine:
         #     enterprise records recover subtle secondary trade-secret & credential tails!
         canon_spans = decode_bioes_to_spans(norm_txt, offsets, viterbi_path)
 
+        # Apply learned PG-ZK-RSI Fast-Weights monotonically on code/config docs (filtering out any Compiler-AST safe zones!)
+        if is_code_doc and active_rw is not None:
+            rw_dev = active_rw.to(device=raw_normed_doc.device, dtype=raw_normed_doc.dtype)
+            em_fw = (em_doc + torch.matmul(raw_normed_doc, rw_dev.t())).unsqueeze(0)
+            fw_path = self.pipe.model.crf.viterbi_decode(
+                em_fw, mk_pad, beta_nc=b_nc, beta_cl=b_cl, token_priors=token_priors
+            )[0]
+            fw_spans = decode_bioes_to_spans(norm_txt, offsets, fw_path)
+            merged_fw = list(canon_spans)
+            for fs, fe, fk in fw_spans:
+                if is_char_range_safe(fs, fe):
+                    continue
+                overlapped = False
+                for idx_m, (ms, me, mk) in enumerate(merged_fw):
+                    if fs < me and fe > ms:
+                        up_k = fk if mk in ("id", "order") else mk
+                        merged_fw[idx_m] = (min(ms, fs), max(me, fe), up_k)
+                        overlapped = True
+                        break
+                if not overlapped:
+                    merged_fw.append((fs, fe, fk))
+            merged_fw.sort(key=lambda x: (x[0], x[1]))
+            canon_spans = merged_fw
+
         if not is_code_doc and canon_spans:
             hi_conf_anchors = 0
             for cs1, ce1, _ck1 in canon_spans:
                 st1 = [ti for ti, (oa, ob) in enumerate(offsets) if ob > cs1 and oa < ce1]
-                if st1 and float(p_sens[st1].max().item()) >= 0.93:
+                if st1 and float(p_sens[st1].max().item()) >= 0.91:
                     hi_conf_anchors += 1
-            if hi_conf_anchors >= 2:
+            if hi_conf_anchors >= 2 or (active_rw is not None and hi_conf_anchors >= 1):
+                em_eb = em_pad
+                if active_rw is not None:
+                    rw_dev = active_rw.to(device=raw_normed_doc.device, dtype=raw_normed_doc.dtype)
+                    em_eb = (em_doc + torch.matmul(raw_normed_doc, rw_dev.t())).unsqueeze(0)
+                eb_nc = b_nc + (0.34 if hi_conf_anchors >= 2 else 0.12)
+                eb_cl = b_cl + (0.38 if hi_conf_anchors >= 2 else 0.18)
                 cond_path = self.pipe.model.crf.viterbi_decode(
-                    em_pad, mk_pad, beta_nc=b_nc + 0.34, beta_cl=b_cl + 0.38, token_priors=token_priors
+                    em_eb, mk_pad, beta_nc=eb_nc, beta_cl=eb_cl, token_priors=token_priors
                 )[0]
                 cond_spans = decode_bioes_to_spans(norm_txt, offsets, cond_path)
                 merged_eb: list[tuple[int, int, str]] = list(canon_spans)
@@ -2322,9 +2389,58 @@ class PolarisMistCognitiveEngine:
         }
         return mentions, meta
 
+    def evolve_rsi_from_system2(
+        self,
+        raw_texts: list[str],
+        session_id: str = "rsi_self_play",
+        file_paths: list[str | None] | None = None,
+        explicit_trajectories: list[tuple[str, list[tuple[int, int, str]]]] | None = None,
+        enable_gates: bool = True,
+        enable_de_scaffolding: bool = True,
+    ) -> dict[str, Any]:
+        """Discover latent secrets via System-2 deliberative AST/RABE pass and consolidate into System-1 CRF fast-weights."""
+        if explicit_trajectories is not None:
+            return self.zk_rsi.evolve_from_trajectories(
+                explicit_trajectories,
+                enable_gates=enable_gates,
+                enable_de_scaffolding=enable_de_scaffolding,
+            )
+        discovered: list[tuple[str, list[tuple[int, int, str]]]] = []
+        fps = file_paths or [None] * len(raw_texts)
+        for rt, fp in zip(raw_texts, fps):
+            mentions, _ = self.detect_cognitive(rt, session_id=session_id, file_path=fp)
+            if mentions:
+                norm_t, imap = UTS39IntervalSanitizer.normalize_with_intervals(rt)
+                # Map raw spans cleanly to normalized offsets
+                sp_norm: list[tuple[int, int, str]] = []
+                for m in mentions:
+                    q = m["quote"]
+                    qn, _ = UTS39IntervalSanitizer.normalize_with_intervals(q)
+                    if " AND " in qn.upper() and any(op in qn for op in (">=", "<=", "=")):
+                        for sub_m in COMPARE_GUARD_RE.finditer(norm_t):
+                            vs_g, ve_g = sub_m.start(3), sub_m.end(3)
+                            if norm_t[vs_g] in ("\"", "'") and norm_t[ve_g - 1] == norm_t[vs_g]:
+                                vs_g += 1
+                                ve_g -= 1
+                            if kolmogorov_numeric_specificity(norm_t[vs_g:ve_g]) > 3.0 or norm_t[vs_g:ve_g].isalpha() or "_" in norm_t[vs_g:ve_g]:
+                                if BUSINESS_PAYLOAD_SINK_RE.search(sub_m.group(1)):
+                                    sp_norm.append((vs_g, ve_g, m["kind"]))
+                        continue
+                    idx_q = norm_t.find(qn)
+                    if idx_q != -1 and len(qn) > 0:
+                        sp_norm.append((idx_q, idx_q + len(qn), m["kind"]))
+                if sp_norm:
+                    discovered.append((rt, sp_norm))
+        return self.zk_rsi.evolve_from_trajectories(
+            discovered,
+            enable_gates=enable_gates,
+            enable_de_scaffolding=enable_de_scaffolding,
+        )
+
     def status_summary(self) -> dict[str, Any]:
         return {
-            "engine": "Polaris-Mist Cognitive Enclave v3.0 (ZK-IFE Compiler-AST + Mahalanobis Manifold + Discourse Closure)",
+            "engine": "Polaris-Mist Cognitive Enclave v4.0 (PG-ZK-RSI Fast-Weights + ZK-IFE Compiler-AST + Lyapunov Gate)",
+            "zk_rsi": self.zk_rsi.status(),
             "rabe_injections": self.total_rabe_injections,
             "compiler_ast_guarded_symbols": self.total_compiler_guarded,
             "ast_interprocedural_dataflow_seals": self.total_dataflow_seals,

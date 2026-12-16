@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "polaris-mist"
-version = "3.0.0"
+version = "4.0.0"
 description = "Polaris-Mist: Enterprise LLM Data-Loss-Prevention Gateway via Selective Bidirectional Unmasking, Decoupled Risk Calibration, and Reversible Pseudonymization"
 readme = "README.md"
 license = {text = "Apache-2.0"}
@@ -30,7 +30,7 @@ dependencies = [
 
 [project.optional-dependencies]
 lora = ["peft>=0.13.0"]
-benchmarks = ["datasets>=3.0.0"]
+benchmarks = ["datasets>=4.0.0"]
 
 [project.scripts]
 polaris-mist = "polaris_mist.cli:main"
