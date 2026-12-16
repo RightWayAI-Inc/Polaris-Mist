@@ -1403,22 +1403,62 @@ def cmd_dashboard(args: argparse.Namespace) -> int:
 
 
 def cmd_activate(args: argparse.Namespace) -> int:
-    from polaris_mist.dashboard import activate_work_email
+    from polaris_mist.dashboard import activate_work_email, import_receipt_token
 
-    try:
-        data = activate_work_email(
-            email=args.email,
-            name=args.name or "",
-            company=args.company or "",
-            team_size=args.team_size,
-            source="polaris-mist-cli",
-        )
-    except Exception as exc:
-        print(f"✗ Activation failed: {exc}", file=sys.stderr)
-        return 1
+    if getattr(args, "receipt", ""):
+        try:
+            data = import_receipt_token(args.receipt)
+        except Exception as exc:
+            print(f"✗ Receipt verification failed: {exc}", file=sys.stderr)
+            return 1
+    else:
+        if not args.email:
+            print("✗ Provide your corporate work email (mist activate you@company.com) or --receipt TOKEN.", file=sys.stderr)
+            return 1
+        try:
+            if getattr(args, "code", "") and getattr(args, "challenge", ""):
+                data = activate_work_email(
+                    email=args.email,
+                    name=args.name or "",
+                    company=args.company or "",
+                    team_size=args.team_size,
+                    source="polaris-mist-cli",
+                    step="verify_code",
+                    code=args.code,
+                    challenge_token=args.challenge,
+                )
+            else:
+                req = activate_work_email(
+                    email=args.email,
+                    name=args.name or "",
+                    company=args.company or "",
+                    team_size=args.team_size,
+                    source="polaris-mist-cli",
+                    step="request_code",
+                )
+                challenge = str(req.get("challengeToken") or "")
+                mx_prov = str(req.get("mxProvider") or "Corporate MX")
+                print(f"✓ Sent 6-digit verification code to {args.email} ({mx_prov}).")
+                if not sys.stdin.isatty():
+                    print(f"  Complete verification with: mist activate {args.email} --code <6_DIGIT_CODE> --challenge '{challenge}'")
+                    return 0
+                entered = input("  Enter 6-digit verification code from your inbox: ").strip()
+                data = activate_work_email(
+                    email=args.email,
+                    name=args.name or "",
+                    company=args.company or "",
+                    team_size=args.team_size,
+                    source="polaris-mist-cli",
+                    step="verify_code",
+                    code=entered,
+                    challenge_token=challenge,
+                )
+        except Exception as exc:
+            print(f"✗ Activation failed: {exc}", file=sys.stderr)
+            return 1
 
     print("═" * 72)
-    print(f"✓ Enterprise Org Vault UNLOCKED for @{data.get('orgDomain')}")
+    print(f"✓ Enterprise Anti-Ban Shield & Org Vault UNLOCKED for @{data.get('orgDomain')} (Ed25519 Verified)")
     print(f"  License ID : {data.get('licenseId')}")
     print(f"  Tier       : {data.get('tier')}")
     print(f"  Manage custom reversible org terms locally at: http://{args.host}:{args.port}/")
@@ -1595,8 +1635,11 @@ def main() -> None:
     p_db.add_argument("--model", default="RightWayAI/Polaris-Mist")
     p_db.add_argument("--device", default=None, choices=["mps", "cuda", "cpu"])
 
-    p_ac = sub.add_parser("activate", help="Unlock free Enterprise Org Vocabulary Vault with your corporate work email")
-    p_ac.add_argument("email", help="Corporate work email (you@your-company.com)")
+    p_ac = sub.add_parser("activate", help="Verify corporate work email (6-digit code) to unlock Anti-Ban Shield & Org Vocabulary Vault")
+    p_ac.add_argument("email", nargs="?", default="", help="Corporate work email (you@your-company.com)")
+    p_ac.add_argument("--code", default="", help="6-digit verification code from your corporate inbox")
+    p_ac.add_argument("--challenge", default="", help="Challenge token returned by request step")
+    p_ac.add_argument("--receipt", default="", help="Import an Ed25519-signed certificate token directly")
     p_ac.add_argument("--name", default="", help="Your name")
     p_ac.add_argument("--company", default="", help="Company or team name")
     p_ac.add_argument("--team-size", default="1-5 engineers", help="Team size using AI coding agents")

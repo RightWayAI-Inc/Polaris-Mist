@@ -35,6 +35,7 @@ from polaris_mist.dashboard import (
     activate_work_email,
     build_ciso_report_data,
     find_custom_org_mentions,
+    import_receipt_token,
     load_org_pack,
     load_org_terms,
     render_ciso_report_html,
@@ -1212,14 +1213,54 @@ async def route_local_activate(request: Request) -> JSONResponse:
             str(payload.get("teamSize") or "1-5 engineers"),
             str(payload.get("agents") or "claude, codex, antigravity, cursor"),
             "local-enclave-8787",
+            str(payload.get("step") or ("verify_code" if payload.get("code") else "request_code")),
+            str(payload.get("code") or ""),
+            str(payload.get("challengeToken") or ""),
         )
+        if ENGINE is not None and data.get("verified"):
+            ENGINE.clear_text_cache()
         return JSONResponse(data)
     except Exception as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
 
 
+def _import_cors_headers(request: Request) -> dict[str, str]:
+    origin = request.headers.get("origin") or ""
+    if origin in ("https://getpolaris.us", "https://www.getpolaris.us", "http://127.0.0.1:8787", "http://localhost:8787"):
+        return {
+            "Access-Control-Allow-Origin": origin,
+            "Access-Control-Allow-Methods": "POST, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type",
+            "Access-Control-Allow-Private-Network": "true",
+        }
+    return {}
+
+
+async def route_local_import_receipt(request: Request) -> Response:
+    cors = _import_cors_headers(request)
+    if request.method == "OPTIONS":
+        return Response(status_code=204, headers=cors)
+    try:
+        payload = await request.json()
+        token_or_obj = payload.get("receiptToken") if isinstance(payload, dict) and payload.get("receiptToken") else payload
+        saved = import_receipt_token(token_or_obj)
+        if ENGINE is not None:
+            ENGINE.clear_text_cache()
+        return JSONResponse({"ok": True, "pack": saved}, headers=cors)
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400, headers=cors)
+
+
 async def route_local_org_terms(request: Request) -> JSONResponse:
     assert ENGINE is not None
+    if load_org_pack() is None:
+        return JSONResponse(
+            {
+                "ok": False,
+                "error": "Verify your corporate work email (@company.com) with a 6-digit code first to unlock Custom Reversible Org Vocabulary.",
+            },
+            status_code=403,
+        )
     payload = await request.json()
     raw_terms = payload.get("terms") or []
     saved = save_org_terms(raw_terms)
@@ -1287,6 +1328,7 @@ app = Starlette(
         Route("/local/restore", route_local_restore, methods=["POST"]),
         Route("/local/org-status", route_local_org_status, methods=["GET"]),
         Route("/local/activate", route_local_activate, methods=["POST"]),
+        Route("/local/import-receipt", route_local_import_receipt, methods=["POST", "OPTIONS"]),
         Route("/local/org-terms", route_local_org_terms, methods=["POST"]),
         Route("/local/ciso-report", route_local_ciso_report, methods=["GET"]),
         Route("/v1/messages", route_anthropic_messages, methods=["POST"]),
