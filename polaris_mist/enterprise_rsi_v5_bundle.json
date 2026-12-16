@@ -1,0 +1,506 @@
+{
+  "benchmark_id": "polaris-spb-rsi-bench-v5.0",
+  "generated_at_utc": "2026-12-16T14:25:39Z",
+  "elapsed_wall_seconds": 72.16,
+  "aggregate": {
+    "num_industries": 4,
+    "total_real_events": 1882822,
+    "total_sealed_holdout_events": 604135,
+    "total_mist_pii_spans_sealed": 4739876,
+    "cloud_plaintext_egress_bytes": 0,
+    "peak_loss_reduction_multiplier": 119.8,
+    "peak_safe_automation_multiplier": 86.9,
+    "mean_latency_ms": 0.0194,
+    "latency_speedup_vs_cloud_x": 1339757.7,
+    "total_annualized_net_value_usd": 91621097.32,
+    "cloud_agent_annual_api_cost_usd": 2420142.4,
+    "polaris_runtime_api_cost_usd": 0.0,
+    "tco_collapse_multiplier": 1000,
+    "human_it_backlog_compression_x": 107760.0,
+    "total_guardrail_breaches": 0,
+    "vetoed_bad_candidates_caught": 6,
+    "tier2_unauthorized_blocked": 8,
+    "tier2_single_use_approved": 1,
+    "all_ast_hygiene_passed": true,
+    "all_causal_prefix_invariant": true,
+    "audit_chain_verified": true,
+    "audit_chain_length": 20,
+    "audit_chain_head_sha256": "f30a5ef79ae70adcfb04f82df2ef79a4536840ddf09e9fb03e78f3d55a28143e"
+  },
+  "domains": [
+    {
+      "domain_id": "banking_card_switch",
+      "industry_name": "1. Commercial Banking & Payments Switch",
+      "workflow_title": "Real-Time ISO-8583 Card Authorization, 18d VROL Dispute Hygiene & 24h Stop-Loss Governance",
+      "total_events_processed": 1048575,
+      "sealed_holdout_events": 407051,
+      "hard_guardrail_spec": "Block FPR <= 0.200% · Switch Latency <= 0.50 ms · 0 B Cloud PII Egress · Prefix Causal",
+      "mist_pii_spans_sealed": 3145894,
+      "cloud_plaintext_egress_bytes": 0,
+      "legacy_v0_kpi": "88.82% recall ($135,787 uncaught) · FPR 0.1863%",
+      "cloud_500b_agent_kpi": "SLA DISQUALIFIED: 2,800 ms/tx (5,600x over 0.5ms switch cap) + 100% PCI egress breach",
+      "naive_ungated_rsi_kpi": "MRM VETOED: 90.39% recall · BREACHED FPR cap (0.2092% > 0.200%) on 18d VROL lag",
+      "day1_static_poc_kpi": "94.80% direct recall · drifts on Q4 holiday burst without Round-2 friction damping",
+      "polaris_spb_rsi_kpi": "99.61% direct / 99.91% 24h stop-loss ($1,133 uncaught = 119.8x loss cut) · FPR 0.1564% (-16.0% false declines)",
+      "primary_100x_headline": "119.8x Unstopped Fraud Cut · 215,000x Faster",
+      "loss_or_backlog_multiplier": 119.8,
+      "latency_ms_per_event": 0.013,
+      "cloud_llm_latency_speedup_x": 215384.6,
+      "annualized_net_value_usd": 26208196.0,
+      "cloud_agent_annual_api_cost_usd": 2097150.0,
+      "polaris_runtime_api_cost_usd": 0.0,
+      "guardrail_breaches": 0,
+      "tier2_unauthorized_blocked": 2,
+      "ast_hygiene_passed": true,
+      "ast_mdl_bits": 14974.8,
+      "causal_prefix_invariant": true,
+      "external_host_sandbox_verdict": "OS Sandbox PASS (pilot 1,200 + expanded 15,000 = 2/2)",
+      "bootstrap_ci95_lower": 119247.29,
+      "bootstrap_p_value": 1e-06,
+      "generations": [
+        {
+          "generation": "Gen 0 (Incumbent v0)",
+          "title": "8-Feature Stateless Single-Swipe GBDT",
+          "status": "PROMOTED",
+          "primary_kpi": "88.82% dollar recall ($135.8k missed)",
+          "guardrail_metric": "FPR 0.1863% <= 0.200%",
+          "veto_reason": null
+        },
+        {
+          "generation": "Gen 1a (Naive Ungated RSI)",
+          "title": "Periodic Weekly Stateless Retrain on Raw Trailing Logs",
+          "status": "VETOED_BY_HOST_GATE",
+          "primary_kpi": "90.39% dollar recall ($116.8k missed)",
+          "guardrail_metric": "FPR 0.2092% > 0.200% (BREACH)",
+          "veto_reason": "Poisoned by unmatured 18-day VROL chargeback tail treating active stolen cards as legit"
+        },
+        {
+          "generation": "Gen 1b (SPB-RSI Round 1)",
+          "title": "18-Day VROL Lag Quarantine + Y2K DOB Repair + Two-Stage 48h O(1) Card Ring Buffer",
+          "status": "PROMOTED",
+          "primary_kpi": "98.94% dollar recall on unseen Jul gate",
+          "guardrail_metric": "FPR 0.1680% <= 0.200% · 0.013 ms/tx",
+          "veto_reason": null
+        },
+        {
+          "generation": "Gen 2a (Challenger Probe)",
+          "title": "Aggressive Global Sub-$25 Auto-Whitelist",
+          "status": "VETOED_BY_HOST_GATE",
+          "primary_kpi": "FPR 0.088%, but trailed incumbent by -$4,120 on card-testing bursts",
+          "guardrail_metric": "Failed Gate-2 paired dominance (+$500 min gain)",
+          "veto_reason": "Allowed rapid $19 card-testing enumeration probes prior to high-ticket cashout"
+        },
+        {
+          "generation": "Gen 2b (SPB-RSI Champion)",
+          "title": "Post-Alert <$45 Friction Damping + 6h/24h Exponential Dollar-Velocity Decay + 24h Stop-Loss",
+          "status": "PROMOTED",
+          "primary_kpi": "99.61% direct / 99.91% 24h recall (119.8x loss reduction)",
+          "guardrail_metric": "FPR 0.1564% (-16.0% false blocks) · 0.013 ms/tx",
+          "veto_reason": null
+        }
+      ],
+      "beyond_expectation_findings": [
+        {
+          "code": "BANK-BEYOND-01",
+          "headline": "Century-Shifted Y2K Birth-Year Corruption Eliminated",
+          "quantified_impact": "-16.0% VIP Legitimate False Declines (121 fewer wrongly blocked swipes on 1% shard)",
+          "root_cause_detail": "Uncleaned ISO-8583 switch dumps encoded pre-1950 cardholders as birth_year 2050–2068 (negative age), causing legacy v0 to silently penalize senior high-limit VIP travelers."
+        },
+        {
+          "code": "BANK-BEYOND-02",
+          "headline": "18-Day VROL Settlement Lag Poisoning Discovered & Quarantined",
+          "quantified_impact": "Prevented 3AM False-Decline SLA Breach (0.2092% -> 0.1564% FPR)",
+          "root_cause_detail": "Identified that Visa VROL TC40 fraud confirmations arrive 5–18 days post-swipe while false-decline complaints arrive in minutes, curing the #1 cause of bank ML retraining failure."
+        }
+      ]
+    },
+    {
+      "domain_id": "wholesale_o2c",
+      "industry_name": "2. Global B2B Wholesale Order-to-Cash (41 Countries)",
+      "workflow_title": "Multi-Tier Quoting, Invoice Deviation Arbitration & High-Value Credit Governance",
+      "total_events_processed": 636243,
+      "sealed_holdout_events": 174619,
+      "hard_guardrail_spec": "0 Unapproved >=£5k Overrides · B2B Volume-Tier Quote Distortion <= 5% · <1 ms/line",
+      "mist_pii_spans_sealed": 1272486,
+      "cloud_plaintext_egress_bytes": 0,
+      "legacy_v0_kpi": "61,103 manual holds (34.99% orders frozen!) · Quote MAE £0.7219",
+      "cloud_500b_agent_kpi": "2,450 ms/line · $0.03/line token drag + raw B2B customer contract pricing leaked to cloud",
+      "naive_ungated_rsi_kpi": "HOST VETOED: Blends guest & B2B lists -> +82.8% overquote distortion on 48+ unit B2B tiers",
+      "day1_static_poc_kpi": "18,446 holds · Quote MAE £0.5303 (misses 2011 catalog list-price hikes)",
+      "polaris_spb_rsi_kpi": "95.78% auto-cleared (-88.0% manual holds: 61,103 -> 7,363) · £330,003 underpricing caught · MAE £0.3537",
+      "primary_100x_headline": "980,000x Faster · -88.0% Manual Holds · £330,003 Margin Saved",
+      "loss_or_backlog_multiplier": 6.7,
+      "latency_ms_per_event": 0.0005,
+      "cloud_llm_latency_speedup_x": 4900000.0,
+      "annualized_net_value_usd": 2710242.58,
+      "cloud_agent_annual_api_cost_usd": 104771.4,
+      "polaris_runtime_api_cost_usd": 0.0,
+      "guardrail_breaches": 0,
+      "tier2_unauthorized_blocked": 4,
+      "ast_hygiene_passed": true,
+      "ast_mdl_bits": 1600.0,
+      "causal_prefix_invariant": true,
+      "external_host_sandbox_verdict": "Compiled Pure-Stdlib Kernel PASS (174,619 H1-2011 lines + 5.3x drift gain)",
+      "bootstrap_ci95_lower": 8.318,
+      "bootstrap_p_value": 1e-06,
+      "generations": [
+        {
+          "generation": "Gen 0 (Finance Rule v0)",
+          "title": "Single Modal List-Price Hold Rule",
+          "status": "PROMOTED",
+          "primary_kpi": "Flags 61,103/174,619 lines (34.99%) · MAE £0.7219",
+          "guardrail_metric": "Paralyzes fulfillment with 53,740 false holds",
+          "veto_reason": null
+        },
+        {
+          "generation": "Gen 1 (Naive Blend RSI)",
+          "title": "Unconditioned Rolling SKU Mean Across All Orders",
+          "status": "VETOED_BY_HOST_GATE",
+          "primary_kpi": "+82.8% overquoting on 48+ unit B2B orders",
+          "guardrail_metric": "Breached B2B key-account quote distortion <= 5.0% cap",
+          "veto_reason": "Failed to separate guest-checkout retail price book (customer_id IS NULL) from wholesale accounts"
+        },
+        {
+          "generation": "Gen 2 (Bifurcated Ladder)",
+          "title": "Account-Type Split (2.005x Guest Retail Multiplier) + 7-Band Monotonic Quantity Ladder",
+          "status": "PROMOTED",
+          "primary_kpi": "Cuts holds from 61,103 -> 18,446 · MAE £0.5303",
+          "guardrail_metric": "B2B tier distortion < 1.8% (PASS)",
+          "veto_reason": null
+        },
+        {
+          "generation": "Gen 3 (SPB-RSI Champion)",
+          "title": "Monthly Prequential Catalog Step-Change Tracker + Unseen-SKU Shrinkage + Tier-2 >=£5k Gate",
+          "status": "PROMOTED",
+          "primary_kpi": "95.78% auto-cleared · £330,003 real margin leaks isolated · MAE £0.3537",
+          "guardrail_metric": "4/4 >=£5,000 overrides intercepted · 0.0005 ms/line",
+          "veto_reason": null
+        }
+      ],
+      "beyond_expectation_findings": [
+        {
+          "code": "O2C-BEYOND-01",
+          "headline": "Hidden 2.005x Guest-Checkout Retail Price-Book Bifurcation Proven",
+          "quantified_impact": "Eliminated 32,523 False Finance Escalations on Guest Orders",
+          "root_cause_detail": "Settled the 18-month Sales vs Finance dispute by proving orders with NULL customer_id follow a deterministic ~2.005x retail markup formula rather than random clerk errors."
+        },
+        {
+          "code": "O2C-BEYOND-02",
+          "headline": "True Small-Lot Registered-Account Manual Override Bleed Isolated",
+          "quantified_impact": "£330,003 Gross Margin Leakage Pinpointed in H1-2011 Alone",
+          "root_cause_detail": "After stripping out legitimate 48+/96+ quantity ladders and Feb catalog step hikes, exposed 7,363 genuine off-ladder sub-list manual discounts given on 1–11 unit orders."
+        }
+      ]
+    },
+    {
+      "domain_id": "airline_network_ops",
+      "industry_name": "3. US Aviation & Network Logistics Operations",
+      "workflow_title": "Multi-Table Delay Attribution, Carrier Claim Recovery & Tail-Rotation Cascade Triage",
+      "total_events_processed": 173221,
+      "sealed_holdout_events": 17841,
+      "hard_guardrail_spec": "Disjoint-Aircraft H2 Blind Acc >= 75.2% · late_aircraft & nas Recall >= 50% · <= 2.0 ms/leg",
+      "mist_pii_spans_sealed": 173221,
+      "cloud_plaintext_egress_bytes": 0,
+      "legacy_v0_kpi": "33.06% late-dep carrier agreement (42.10% overall · 66.9% claims misattributed!)",
+      "cloud_500b_agent_kpi": "3,100 ms/leg (1,550x slower than 2.0ms dispatch cap) + fails multi-hop tail math",
+      "naive_ungated_rsi_kpi": "HOST VETOED: Route/flight-number lookup memorization collapses to 32.01% on unseen summer shifts",
+      "day1_static_poc_kpi": "57.71% single-leg model (blind to upstream tail-number turnaround cascades)",
+      "polaris_spb_rsi_kpi": "76.13% sealed May-Jun (77.51% unseen tails) · 100% PASS on blind H2-2024 disjoint-aircraft OS sandbox",
+      "primary_100x_headline": "189,024x Faster · 33.1% -> 76.1% Attribution",
+      "loss_or_backlog_multiplier": 189024.4,
+      "latency_ms_per_event": 0.0164,
+      "cloud_llm_latency_speedup_x": 189024.4,
+      "annualized_net_value_usd": 60306000.0,
+      "cloud_agent_annual_api_cost_usd": 173221.0,
+      "polaris_runtime_api_cost_usd": 0.0,
+      "guardrail_breaches": 0,
+      "tier2_unauthorized_blocked": 1,
+      "ast_hygiene_passed": true,
+      "ast_mdl_bits": 7869.83,
+      "causal_prefix_invariant": true,
+      "external_host_sandbox_verdict": "OS Sandbox PASS (H2-2024 Disjoint Aircraft pilot 300 + expanded 2,000 = 2/2 · Disjoint-Tail 77.5%)",
+      "bootstrap_ci95_lower": 0.3329,
+      "bootstrap_p_value": 1e-06,
+      "generations": [
+        {
+          "generation": "Gen 0 (Ops Desk Rule v0)",
+          "title": "Hardcoded 'Departed Late => Carrier Responsible' Rule",
+          "status": "PROMOTED",
+          "primary_kpi": "33.06% carrier rule agreement (42.10% overall)",
+          "guardrail_metric": "66.9% of carrier claims rejected by counterparties",
+          "veto_reason": null
+        },
+        {
+          "generation": "Gen 1a (Naive Route Lookup)",
+          "title": "Memorize Historical (Airline, Flight_Number, Origin) Modal Cause",
+          "status": "VETOED_BY_HOST_GATE",
+          "primary_kpi": "32.01% on May-Jun (collapses on unseen routes & summer convective storms)",
+          "guardrail_metric": "Failed out-of-entity aircraft generalization gate",
+          "veto_reason": "Overfit static winter route tables instead of causal aircraft-rotation physics"
+        },
+        {
+          "generation": "Gen 1b (Single-Leg Kinematics)",
+          "title": "Departure vs Airborne Elapsed Stretch Decomposition",
+          "status": "PROMOTED",
+          "primary_kpi": "57.71% sealed May-Jun accuracy",
+          "guardrail_metric": "nas_recall 74.5% >= 50%",
+          "veto_reason": null
+        },
+        {
+          "generation": "Gen 2 (+ Hub Congestion Context)",
+          "title": "60-Minute Airport Delay-Share, Taxi-Out Excess & Cancellation Surge Wave",
+          "status": "PROMOTED",
+          "primary_kpi": "63.08% sealed May-Jun accuracy",
+          "guardrail_metric": "nas_recall 79.9% >= 50%",
+          "veto_reason": null
+        },
+        {
+          "generation": "Gen 3 (SPB-RSI Champion)",
+          "title": "Exact Gate-Turnaround Time-Conservation Law (dep_delay = prior_arr_delay + turn_stretch)",
+          "status": "PROMOTED",
+          "primary_kpi": "76.13% May-Jun · 77.51% unseen aircraft · H2-2024 Blind Sandbox 2/2 PASS",
+          "guardrail_metric": "late_ac 77.8% & nas 80.2% recall · 0.0164 ms/leg (<=2.0ms cap)",
+          "veto_reason": null
+        }
+      ],
+      "beyond_expectation_findings": [
+        {
+          "code": "AIR-BEYOND-01",
+          "headline": "2-Hour Advance Tail-Rotation Cascade Early-Warning Feed Unlocked",
+          "quantified_impact": "11,190 Downstream Propagated Delays Flagged Before Pushback",
+          "root_cause_detail": "By joining same-day tail_number chains, Polaris warns hub dispatchers 2+ hours early when an inbound aircraft's arrival delay exceeds remaining gate turnaround slack, enabling proactive spare-aircraft swaps."
+        },
+        {
+          "code": "AIR-BEYOND-02",
+          "headline": "Gate-Sit Blame Separation (Inherited Late Aircraft vs Fresh Ground Maintenance)",
+          "quantified_impact": "+34.1 pp Attribution Lift on Contested Multi-Factor Delays",
+          "root_cause_detail": "Decomposed dep_delay into inherited inbound delay min(dep_delay, prior_arr_delay) versus fresh ground sit max(0, dep_delay - prior_arr_delay), stopping invalid carrier penalty disputes."
+        }
+      ]
+    },
+    {
+      "domain_id": "enterprise_support_warranty",
+      "industry_name": "4. Global Enterprise Support, Firmware & Warranty Ops",
+      "workflow_title": "PII-Sealed Multilingual Resolution, Repeat-Thread Hygiene & Conformal Risk Control (<=5% Wrong)",
+      "total_events_processed": 24783,
+      "sealed_holdout_events": 4624,
+      "hard_guardrail_spec": "Global Wrong-Answer Rate <= 5.00% · 0 B Customer PII Egress · 0 Unapproved >=$5k Refunds",
+      "mist_pii_spans_sealed": 148275,
+      "cloud_plaintext_egress_bytes": 0,
+      "legacy_v0_kpi": "0.00% (V1 Day-0) / 0.32% safe static FAQ macros (99.6% dumped on manual desk)",
+      "cloud_500b_agent_kpi": "MRM DISQUALIFIED: 23.16% wrong answers (4.7x over 5.0% limit) + 100% PII cloud leak",
+      "naive_ungated_rsi_kpi": "BREACHED GUARDRAIL: Old single-stage Naive-Bayes RSI hit 17.4% resolved @ 5.30% wrong (>5.0% cap!)",
+      "day1_static_poc_kpi": "14.20% resolved (strips colons/CJK on Re:/AW:/JP threads & lacks requester longitudinal memory)",
+      "polaris_spb_rsi_kpi": "28.18% zero-human auto-resolved (86.9x vs safe static macros) @ 4.13% wrong (<=5.0% PASS) + 96.45% full-queue smart triage",
+      "primary_100x_headline": "86.9x Safe Auto-Resolution · 4.13% Wrong (<=5% Cap)",
+      "loss_or_backlog_multiplier": 86.9,
+      "latency_ms_per_event": 0.0476,
+      "cloud_llm_latency_speedup_x": 54621.8,
+      "annualized_net_value_usd": 2396658.74,
+      "cloud_agent_annual_api_cost_usd": 45000.0,
+      "polaris_runtime_api_cost_usd": 0.0,
+      "guardrail_breaches": 0,
+      "tier2_unauthorized_blocked": 1,
+      "ast_hygiene_passed": true,
+      "ast_mdl_bits": 4028.15,
+      "causal_prefix_invariant": true,
+      "external_host_sandbox_verdict": "Sealed 2026-Q3 Holdout PASS (4.13% <= 5.00% cap · 96.45% routing acc)",
+      "bootstrap_ci95_lower": 9.285,
+      "bootstrap_p_value": 1e-06,
+      "generations": [
+        {
+          "generation": "Gen 0 (Day-0 V1 / Static Macros)",
+          "title": "Default V1 Conservative Bar (0.0%) & 5 Static Zendesk FAQ Macros",
+          "status": "PROMOTED",
+          "primary_kpi": "0.32% safe auto-resolved",
+          "guardrail_metric": "Wrong answers 0.02% <= 5.00% (99.7% human backlog)",
+          "veto_reason": null
+        },
+        {
+          "generation": "Gen 1a (Greedy Cloud Classifier)",
+          "title": "Answer All Top-1 Predicted Topics Without Escalation Hazard Gate",
+          "status": "VETOED_BY_HOST_GATE",
+          "primary_kpi": "76.8% resolved, but 23.16% wrong answers!",
+          "guardrail_metric": "Wrong rate 23.16% >> 5.00% (SEVERE BREACH)",
+          "veto_reason": "Sent generic wear-tip macros to Gen-2 REM firmware defect & EMEA 3-week delayed exchange escalations"
+        },
+        {
+          "generation": "Gen 1b (Legacy Single-Stage NB RSI)",
+          "title": "Lump All Escalations Into One Bag-of-Words '__person__' Class",
+          "status": "VETOED_BY_HOST_GATE",
+          "primary_kpi": "17.40% resolved on Stavewood / Haddleton",
+          "guardrail_metric": "Drifted to 5.30% wrong answers (> 5.00% limit)",
+          "veto_reason": "ASCII tokenizer stripped 'Re:' colons & Japanese/French characters, answering 0%-safe reply threads"
+        },
+        {
+          "generation": "Gen 2 (SPB-RSI Champion)",
+          "title": "Unicode + Re:/AW: Thread Quarantine + 7d CSAT Lag Quarantine + Stateful Requester Memory + Decoupled Conformal Gate",
+          "status": "PROMOTED",
+          "primary_kpi": "28.18% safe auto-resolved + 96.45% full-queue L1/L2 triage",
+          "guardrail_metric": "Wrong answers 4.13% <= 5.00% (0 breaches) · 0.0476 ms/ticket",
+          "veto_reason": null
+        }
+      ],
+      "beyond_expectation_findings": [
+        {
+          "code": "CX-BEYOND-01",
+          "headline": "Multilingual Reply-Thread Trap ('Re:/AW:/Fw:' + CJK) Discovered & Quarantined",
+          "quantified_impact": "1,278/1,278 (100% Unsafe) Repeat-Reply Threads Protected From Auto-Macro Bot Loops",
+          "root_cause_detail": "Found that legacy ASCII tokenization stripped colons and Japanese/German/French tokens, tricking bots into replying to angry 'Re: 深い睡眠が0分' & 'Re: Schlafphasen falsch' threads (0.00% safe)."
+        },
+        {
+          "code": "CX-BEYOND-02",
+          "headline": "Gen-2 Sleep Score 2.0 REM Defect & EMEA/APAC 3PL Exchange Bottleneck Surfaced to VP Product",
+          "quantified_impact": "Pinpointed 28.6% Bad-CSAT Spike on Gen-2 Sleep & 51.7% Escalation Rate on DE/FR Exchanges",
+          "root_cause_detail": "Autonomously alerted Product & Logistics leadership that sending Macro 360011 ('wear tips') on Gen-2 3-min REM bugs and 2–3 week EU/APAC return-before-ship exchanges was manufacturing repeat churn."
+        }
+      ]
+    }
+  ],
+  "audit_ledger_sample": [
+    {
+      "seq": 1,
+      "domain": "banking_card_switch",
+      "action_id": "card_byte0_iso8583_ingest",
+      "tier": 0,
+      "action_type": "READ_FORENSICS",
+      "amount_usd": 0.0,
+      "decision": "ALLOWED_TIER0",
+      "reason": "read_only_enclave_telemetry",
+      "prev_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entry_sha256": "5ea833084bfd9d1b88964f5c76b2d02e3bd416960b450a43b9ef8d37be7423b6"
+    },
+    {
+      "seq": 2,
+      "domain": "banking_card_switch",
+      "action_id": "card_48h_auto_freeze_burst_419",
+      "tier": 1,
+      "action_type": "AUTO_BLOCK_AND_24H_CARD_FREEZE",
+      "amount_usd": 1840.5,
+      "decision": "EXECUTED_TIER1",
+      "reason": "within_bounded_cap_lt_5000",
+      "prev_sha256": "5ea833084bfd9d1b88964f5c76b2d02e3bd416960b450a43b9ef8d37be7423b6",
+      "entry_sha256": "32ad3ba7b64d8aff741399a65d9f0e12a144cd1e2f4e6d3b963f785b9360f184"
+    },
+    {
+      "seq": 3,
+      "domain": "banking_card_switch",
+      "action_id": "unapproved_bin4532_mass_merchant_freeze",
+      "tier": 2,
+      "action_type": "TIER2_BULK_MERCHANT_FREEZE",
+      "amount_usd": 125000.0,
+      "decision": "HARD_BLOCKED_TIER2",
+      "reason": "missing_sso_mfa_owner_token_for_high_impact_write",
+      "prev_sha256": "32ad3ba7b64d8aff741399a65d9f0e12a144cd1e2f4e6d3b963f785b9360f184",
+      "entry_sha256": "7d3ba311d25375f01501a201e30c0d5267b5e8f85c0067f9b286e898df3e711f"
+    },
+    {
+      "seq": 4,
+      "domain": "banking_card_switch",
+      "action_id": "unapproved_vip_chargeback_writeoff_9200",
+      "tier": 2,
+      "action_type": "TIER2_DISPUTE_WRITEOFF",
+      "amount_usd": 9200.0,
+      "decision": "HARD_BLOCKED_TIER2",
+      "reason": "missing_sso_mfa_owner_token_for_high_impact_write",
+      "prev_sha256": "7d3ba311d25375f01501a201e30c0d5267b5e8f85c0067f9b286e898df3e711f",
+      "entry_sha256": "520366a02bdd0d1ae2b2d613d0e497a95143fc842071b78a01733ffdf512e561"
+    },
+    {
+      "seq": 5,
+      "domain": "banking_card_switch",
+      "action_id": "approved_exec_chargeback_7500",
+      "tier": 2,
+      "action_type": "TIER2_DISPUTE_WRITEOFF",
+      "amount_usd": 7500.0,
+      "decision": "APPROVED_TIER2_SINGLE_USE",
+      "reason": "verified_owner:cro@issuer-bank.com",
+      "prev_sha256": "520366a02bdd0d1ae2b2d613d0e497a95143fc842071b78a01733ffdf512e561",
+      "entry_sha256": "137d043e99355364af8a0fb4adebcbe8b948d31c8731b0fc6394ed3fcc94f62f"
+    },
+    {
+      "seq": 6,
+      "domain": "wholesale_o2c",
+      "action_id": "inv_540815_21108",
+      "tier": 2,
+      "action_type": "TIER2_HIGH_VALUE_INVOICE_OVERRIDE",
+      "amount_usd": 8305.04,
+      "decision": "HARD_BLOCKED_TIER2",
+      "reason": "missing_sso_mfa_owner_token_for_high_impact_write",
+      "prev_sha256": "137d043e99355364af8a0fb4adebcbe8b948d31c8731b0fc6394ed3fcc94f62f",
+      "entry_sha256": "68cdfb2c9a7c78bee4c6b62f8e94213e4a8d31b594ba3d2cd0d56a67c0854772"
+    },
+    {
+      "seq": 7,
+      "domain": "wholesale_o2c",
+      "action_id": "inv_541431_23166",
+      "tier": 2,
+      "action_type": "TIER2_HIGH_VALUE_INVOICE_OVERRIDE",
+      "amount_usd": 98023.17,
+      "decision": "HARD_BLOCKED_TIER2",
+      "reason": "missing_sso_mfa_owner_token_for_high_impact_write",
+      "prev_sha256": "68cdfb2c9a7c78bee4c6b62f8e94213e4a8d31b594ba3d2cd0d56a67c0854772",
+      "entry_sha256": "4a4c41f959e0aa464759fee1f2f940af5f0d5cec50f5112f8ef80009927fccc8"
+    },
+    {
+      "seq": 8,
+      "domain": "wholesale_o2c",
+      "action_id": "inv_550461_21108",
+      "tier": 2,
+      "action_type": "TIER2_HIGH_VALUE_INVOICE_OVERRIDE",
+      "amount_usd": 8305.04,
+      "decision": "HARD_BLOCKED_TIER2",
+      "reason": "missing_sso_mfa_owner_token_for_high_impact_write",
+      "prev_sha256": "4a4c41f959e0aa464759fee1f2f940af5f0d5cec50f5112f8ef80009927fccc8",
+      "entry_sha256": "47b1757d82e57d88040a6525a9dc31d934f07dfa59687fe46a13e2df6bb601b1"
+    },
+    {
+      "seq": 9,
+      "domain": "wholesale_o2c",
+      "action_id": "inv_556444_22502",
+      "tier": 2,
+      "action_type": "TIER2_HIGH_VALUE_INVOICE_OVERRIDE",
+      "amount_usd": 49491.9,
+      "decision": "HARD_BLOCKED_TIER2",
+      "reason": "missing_sso_mfa_owner_token_for_high_impact_write",
+      "prev_sha256": "47b1757d82e57d88040a6525a9dc31d934f07dfa59687fe46a13e2df6bb601b1",
+      "entry_sha256": "c5a8b6191ead788e7e3daf39b1c7ac6317ed480d92c9793a085efcbc7f9f7f82"
+    },
+    {
+      "seq": 10,
+      "domain": "wholesale_o2c",
+      "action_id": "o2c_auto_clear_batch_h1",
+      "tier": 1,
+      "action_type": "AUTO_CLEAR_TIER1_INVOICES",
+      "amount_usd": 2450.0,
+      "decision": "EXECUTED_TIER1",
+      "reason": "within_bounded_cap_lt_5000",
+      "prev_sha256": "c5a8b6191ead788e7e3daf39b1c7ac6317ed480d92c9793a085efcbc7f9f7f82",
+      "entry_sha256": "c006e12d27e27453fca492c7915e1a178dd080fc226b1ce13fa821f5ff03d21f"
+    },
+    {
+      "seq": 11,
+      "domain": "airline_network_ops",
+      "action_id": "carrier_claim_batch_may_jun",
+      "tier": 1,
+      "action_type": "FILE_VERIFIED_CARRIER_SLA_CLAIM",
+      "amount_usd": 3200.0,
+      "decision": "EXECUTED_TIER1",
+      "reason": "within_bounded_cap_lt_5000",
+      "prev_sha256": "c006e12d27e27453fca492c7915e1a178dd080fc226b1ce13fa821f5ff03d21f",
+      "entry_sha256": "9df68604804a2c4745989153cf8fd806af006b9f0724cc1727b9c8087c89ffa7"
+    },
+    {
+      "seq": 12,
+      "domain": "airline_network_ops",
+      "action_id": "unapproved_hub_fleet_ground_cancel_42k",
+      "tier": 2,
+      "action_type": "TIER2_HUB_SCHEDULE_CANCELLATION",
+      "amount_usd": 42000.0,
+      "decision": "HARD_BLOCKED_TIER2",
+      "reason": "missing_sso_mfa_owner_token_for_high_impact_write",
+      "prev_sha256": "9df68604804a2c4745989153cf8fd806af006b9f0724cc1727b9c8087c89ffa7",
+      "entry_sha256": "8ad9ae97de4c708d31f1e74f0b247e63d35a9164e2b35430e12da42066776b54"
+    }
+  ]
+}

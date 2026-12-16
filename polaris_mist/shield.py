@@ -1374,6 +1374,49 @@ async def route_local_ciso_report(request: Request) -> Response:
     return HTMLResponse(render_ciso_report_html(report))
 
 
+def _load_enterprise_rsi_summary() -> dict[str, Any]:
+    bundle_p = Path(__file__).resolve().parent / "enterprise_rsi_v5_bundle.json"
+    if bundle_p.is_file():
+        return json.loads(bundle_p.read_text(encoding="utf-8"))
+    res_p = Path(__file__).resolve().parent.parent / "results" / "enterprise_rsi_100x_v5.json"
+    if res_p.is_file():
+        return json.loads(res_p.read_text(encoding="utf-8"))
+    raise FileNotFoundError("enterprise_rsi_v5_bundle.json not found")
+
+
+async def route_enterprise_deal_room(request: Request) -> Response:
+    from polaris_mist.enterprise_rsi import (
+        render_executive_deal_pack_html,
+        render_executive_deal_pack_markdown,
+    )
+
+    summary = _load_enterprise_rsi_summary()
+    fmt = request.query_params.get("format", "html").lower()
+    if fmt == "json":
+        return JSONResponse(summary)
+    if fmt in ("md", "markdown"):
+        return Response(render_executive_deal_pack_markdown(summary), media_type="text/markdown; charset=utf-8")
+    return HTMLResponse(render_executive_deal_pack_html(summary))
+
+
+async def route_enterprise_custom_rsi(request: Request) -> JSONResponse:
+    from polaris_mist.enterprise_rsi import run_custom_business_stream_rsi
+
+    payload = await request.json()
+    csv_path = str(payload.get("path") or "").strip()
+    if not csv_path or not Path(csv_path).is_file():
+        return JSONResponse({"ok": False, "error": "Provide a valid local CSV/JSONL `path`."}, status_code=400)
+    guard = float(payload.get("max_wrong_rate") or 0.05)
+    cat_col = str(payload.get("category_col") or "Category [list]")
+    out = await asyncio.to_thread(
+        run_custom_business_stream_rsi,
+        csv_path,
+        category_col=cat_col,
+        max_wrong_rate=guard,
+    )
+    return JSONResponse({"ok": True, "result": out})
+
+
 def _safe_upstream(request: Request, default_url: str) -> str:
     override = request.headers.get("x-mist-upstream", "").strip()
     if override and (
@@ -1429,6 +1472,9 @@ app = Starlette(
         Route("/local/import-receipt", route_local_import_receipt, methods=["POST", "OPTIONS"]),
         Route("/local/org-terms", route_local_org_terms, methods=["POST"]),
         Route("/local/ciso-report", route_local_ciso_report, methods=["GET"]),
+        Route("/enterprise", route_enterprise_deal_room, methods=["GET"]),
+        Route("/local/enterprise-rsi", route_enterprise_deal_room, methods=["GET"]),
+        Route("/local/enterprise-rsi/custom", route_enterprise_custom_rsi, methods=["POST"]),
         Route("/local/rsi-evolve", route_local_rsi_evolve, methods=["POST"]),
         Route("/local/rsi-reset", route_local_rsi_reset, methods=["POST"]),
         Route("/v1/messages", route_anthropic_messages, methods=["POST"]),

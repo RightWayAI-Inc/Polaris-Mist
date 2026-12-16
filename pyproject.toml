@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "polaris-mist"
-version = "4.0.0"
+version = "5.0.0"
 description = "Polaris-Mist: Enterprise LLM Data-Loss-Prevention Gateway via Selective Bidirectional Unmasking, Decoupled Risk Calibration, and Reversible Pseudonymization"
 readme = "README.md"
 license = {text = "Apache-2.0"}
@@ -49,4 +49,4 @@ Demo = "https://huggingface.co/spaces/RightWayAI/Polaris-Mist-Demo"
 include = ["polaris_mist*"]
 
 [tool.setuptools.package-data]
-polaris_mist = ["uts39_skeletons.json"]
+polaris_mist = ["uts39_skeletons.json", "enterprise_rsi_v5_bundle.json"]

@@ -1010,6 +1010,7 @@ def render_local_dashboard_html() -> str:
       <div class="top-actions">
         <span class="status-pill" id="health-pill">● ONLINE · 0 B Secret Egress</span>
         <button class="btn sec" type="button" onclick="copyInvite(this)">Share 1-Sentence Install</button>
+        <a class="btn sec" href="/enterprise" target="_blank" style="border-color:#2447ef;color:#2447ef;font-weight:600;">100x Enterprise RSI Deal Pack →</a>
         <a class="btn" href="/local/ciso-report" target="_blank">CISO Compliance Proof →</a>
       </div>
     </header>
