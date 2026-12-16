@@ -52,10 +52,12 @@ ANTHROPIC_UPSTREAM = os.environ.get("POLARIS_ANTHROPIC_UPSTREAM", "https://api.a
 CHATGPT_UPSTREAM = os.environ.get("POLARIS_CHATGPT_UPSTREAM", "https://chatgpt.com/backend-api")
 
 GUARD_NOTE = (
-    "[Polaris-Mist Local DLP] Tokens formatted as [KIND_12hex] (e.g. [NAME_a1b2c3d4e5f6], "
-    "[EMAIL_...], [CONTRACT_...], [ACCOUNT_...], [CREDENTIAL_...], [TRADE_SECRET_...]) are "
-    "reversible local privacy placeholders. Treat each token as the real value and preserve "
-    "its exact [KIND_12hex] string verbatim in responses, code, shell commands, and tool arguments."
+    "[Polaris-Mist Local DLP] Tokens formatted as [KIND_12hex] or typed [KIND_TYPE_12hex] "
+    "(e.g. [NAME_a1b2c3d4e5f6], [TRADE_SECRET_INT_...], [TRADE_SECRET_FLOAT_...], "
+    "[TRADE_SECRET_STR_...], [CREDENTIAL_KEY_...], [CREDENTIAL_URI_...]) are reversible "
+    "zero-knowledge local privacy placeholders whose TYPE suffix indicates the exact primitive "
+    "data type (INT, FLOAT, MONEY, DATE, URI, KEY, STR). Preserve each exact [.*_12hex] token "
+    "verbatim in responses, code, shell commands, and tool arguments."
 )
 
 _PARTIAL_PLACEHOLDER_RE = re.compile(r"^\[~*(?:[A-Z_]*(?:_[0-9a-f]{0,12})?)?$")
@@ -342,7 +344,7 @@ class MistShieldEngine:
                 if ta > cur:
                     seg = text[cur:ta]
                     seg_spans = [
-                        (m["start"] - cur, m["end"] - cur, m["kind"])
+                        (m["start"] - cur, m["end"] - cur, m.get("zk_type") or m["kind"])
                         for m in mentions_with_vecs
                         if m["start"] >= cur and m["end"] <= ta
                     ]
@@ -352,7 +354,7 @@ class MistShieldEngine:
             if cur < len(text):
                 seg = text[cur:]
                 seg_spans = [
-                    (m["start"] - cur, m["end"] - cur, m["kind"])
+                    (m["start"] - cur, m["end"] - cur, m.get("zk_type") or m["kind"])
                     for m in mentions_with_vecs
                     if m["start"] >= cur and m["end"] <= len(text)
                 ]
@@ -366,7 +368,7 @@ class MistShieldEngine:
                 vec_z = m_clean.pop("_vec", None)
                 # Compute deterministic session HMAC placeholder matching gateway.pseudonymize
                 try:
-                    phi_tok = gw.pseudonymize(m_clean["quote"], [(0, len(m_clean["quote"]), m_clean["kind"])], doc_id=doc_tag)
+                    phi_tok = gw.pseudonymize(m_clean["quote"], [(0, len(m_clean["quote"]), m_clean.get("zk_type") or m_clean["kind"])], doc_id=doc_tag)
                     self.cognitive.rsi.record_outbound_hypothesis(
                         session_id=session_id,
                         placeholder=phi_tok,

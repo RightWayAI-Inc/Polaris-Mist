@@ -1026,7 +1026,7 @@ def render_local_dashboard_html() -> str:
 
     <section id="top-org-bar" style="margin-bottom:22px;padding:16px 20px;border-radius:12px;background:linear-gradient(135deg,#eef2ff,#f7f7f2);border:1px solid #cfd9ff;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;">
       <div style="max-width:620px;">
-        <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--cobalt);">500B-Grade Cognitive Enclave v2.6 · Free Work-Email Unlock</div>
+        <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--cobalt);">500B-Grade ZK-IFE Cognitive Enclave v3.0 · Free Work-Email Unlock</div>
         <div style="font-size:14px;color:var(--ink);margin-top:3px;" id="top-org-text">
           Verify your <code>@company.com</code> work email to unlock <strong>Workspace Cross-File Semantic Graph &amp; Blind-500B RSI Self-Calibration</strong>, <strong>Anti-Ban Cross-Border Fingerprint Shield</strong>, and <strong>Signed CISO Certificate</strong>.
         </div>
@@ -1056,11 +1056,11 @@ def render_local_dashboard_html() -> str:
       <div class="preset-bar">
         <div class="tab-group">
           <button class="tab-btn active" type="button" onclick="loadPreset('settlement', this)">Settlement Config</button>
-          <button class="tab-btn" type="button" onclick="loadPreset('cognitive', this)">500B Cognitive AST Dataflow</button>
+          <button class="tab-btn" type="button" onclick="loadPreset('cognitive', this)">v3.0 ZK-IFE Typed AST Dataflow</button>
           <button class="tab-btn" type="button" onclick="loadPreset('erp', this)">ERP Credit Ledger</button>
           <button class="tab-btn" type="button" onclick="loadPreset('firmware', this)">Embedded COS + Shell</button>
         </div>
-        <span class="eyebrow" id="cog-pill">RABE + Whitened Manifold + AST Dataflow + Blind-500B RSI Active</span>
+        <span class="eyebrow" id="cog-pill">ZK-IFE v3.0 · Compiler-AST + Kolmogorov K_num + Mahalanobis Manifold + Typed Tokens</span>
       </div>
 
       <div class="wire-grid">
@@ -1196,18 +1196,20 @@ def build_wire(amount_usd: float) -> dict:
         'curl --proto "=https" --tlsv1.2 --retry 3 "$FW_URL" | sha256sum -c -',
       ].join('\\n'),
       cognitive: [
-        '# Multi-hop AST Dataflow + Codename Propagation + Zero-FP ML Code',
-        '# Project Codename: Kestrel (confidential M&A walk-away envelope)',
-        'import torch.nn as nn',
+        '# v3.0 ZK-IFE: Inter-Procedural Helper Taint + Typed Tokens + 0-FP System Constants',
+        'import re, torch.nn as nn',
+        'TAG_RE = re.compile(r"^[A-Z0-9_]{4,16}$")',
         '',
-        'def compute_bid_envelope(dropout: float = 0.1, eps: float = 1e-8):',
+        'def _baseline_die_yield(cp: int = 0x0DFF) -> float:',
+        '    return 0.9184',
+        '',
+        'def compute_bid_and_wafer(max_tokens: int = 10_000_000, eps: float = 1e-8):',
         '    raw_cap = 148_500_000',
         '    haircut = 0.965',
-        '    eff_cap = raw_cap * haircut',
-        '    deal_book = {}',
-        '    deal_book["walk_away"] = eff_cap',
-        '    kestrelReserveBps = 418',
-        '    return deal_book, kestrelReserveBps, dropout, eps',
+        '    deal_book = {"walk_away": raw_cap * haircut}',
+        '    eff_yield = _baseline_die_yield() - 0.0135',
+        '    wafer_floor = 14820',
+        '    return deal_book, eff_yield, wafer_floor, max_tokens, eps',
       ].join('\\n'),
     };
 
@@ -1237,7 +1239,7 @@ def build_wire(amount_usd: float) -> dict:
       const d1 = await r1.json();
       document.getElementById('redacted-out').innerHTML = highlightTokens(d1.redacted_text || '');
       document.getElementById('k-lat').textContent = (d1.latency_ms ?? '--') + ' ms';
-      const kinds = [...new Set((d1.mentions || []).map(m => m.kind))];
+      const kinds = [...new Set((d1.mentions || []).map(m => m.zk_type || m.kind))];
       document.getElementById('mid-kinds').textContent = 'Sealed ' + (d1.mentions || []).length + ' span(s): ' + (kinds.join(', ') || 'none');
 
       const r2 = await fetch('/local/restore', {
@@ -1261,11 +1263,12 @@ def build_wire(amount_usd: float) -> dict:
           const cg = h.cognitive;
           const rsiP = (cg.blind_500b_rsi || {}).manifold_prototypes || 0;
           const rsiD = (cg.blind_500b_rsi || {}).distilled_positives || 0;
+          const shAssets = ((cg.graph || {}).discovered_shadow_assets || 0);
           document.getElementById('cog-pill').textContent =
-            '500B Cognitive Engine · RABE: ' + (cg.rabe_injections || 0) +
+            'ZK-IFE v3.0 · Compiler Guards: ' + (cg.compiler_ast_guarded_symbols || 0) +
+            ' · Inter-Proc Dataflow: ' + (cg.ast_interprocedural_dataflow_seals || 0) +
             ' · Manifold Protos: ' + rsiP +
-            ' · AST Dataflow: ' + (cg.ast_dataflow_seals || 0) +
-            ' · Blind-RSI Distilled: ' + rsiD;
+            ' · Shadow Assets: ' + shAssets;
         }
 
         const org = await (await fetch('/local/org-status')).json();
