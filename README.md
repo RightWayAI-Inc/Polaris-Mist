@@ -4,6 +4,8 @@
 
 **Fast Reversible Privacy Gateways for Enterprise Cloud LLM and Agent Workflows**
 
+Developed by [RightWayAI, Inc.](https://getpolaris.us/about/), the team behind [Polaris Enterprise AI Agent OS](https://getpolaris.us/).
+
 [![arXiv](https://img.shields.io/badge/arXiv-2612.00074-b31b1b.svg)](https://arxiv.org/abs/2612.00074)
 [![HF Paper](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Paper-yellow)](https://huggingface.co/papers/2612.00074)
 [![HF Model](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Polaris--Mist--1B-blue)](https://huggingface.co/RightWayAI/Polaris-Mist)
