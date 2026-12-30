@@ -306,7 +306,7 @@ hm_40_coref = load_dataset("RightWayAI/Polaris-Mist-Suite-F", "gateway_hm40", sp
 | **Dual-Cloud Gateway QA (`GW-80` / `SF-50` / `HM-40`)** | **91.9% / 85.0% / 77.5%–80.0%** (`100%` Sink Block) | **91.2% / 84.0% / 77.5%** (`100%` Sink Block) |
 | **Deployment** | Local CLI & Python SDK (`polaris-mist enable`) | Managed Cloud API ([getpolaris.us/mist/api](https://getpolaris.us/mist/api/)) & Air-Gapped On-Prem |
 
-For enterprise licensing, high-concurrency gateway deployment, or custom domain adaptation, visit **[rightway.ai](https://rightway.ai)** or contact **`evan@rightway.ai`**.
+For enterprise licensing, high-concurrency gateway deployment, or custom domain adaptation, visit **[getpolaris.us](https://getpolaris.us)** or contact **`evan@rightway.ai`**.
 
 ---
 
